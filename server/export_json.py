@@ -21,13 +21,16 @@ logging.basicConfig(level=logging.INFO,
 log = logging.getLogger("export")
 
 
-def fetch_series(conn, source, hours):
+def fetch_series(conn, sources, hours):
     since = int((datetime.now(timezone.utc) - timedelta(hours=hours)).timestamp())
+    if isinstance(sources, str):
+        sources = (sources,)
+    placeholders = ",".join("?" for _ in sources)
     return conn.execute(
         "SELECT ts, rpm, speed_kmh, coolant_c, battery_v, fuel_pct, "
         "lat, lon, alt_m FROM telemetry "
-        "WHERE source=? AND ts>=? ORDER BY ts ASC",
-        (source, since)).fetchall()
+        f"WHERE source IN ({placeholders}) AND ts>=? ORDER BY ts ASC",
+        (*sources, since)).fetchall()
 
 
 def row_to_obj(r):
@@ -114,9 +117,9 @@ def main():
 
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "obd_last_24h": [row_to_obj(r) for r in fetch_series(conn, "obd", 24)],
+        "obd_last_24h": [row_to_obj(r) for r in fetch_series(conn, ("obd", "synthetic"), 24)],
         "gps_last_24h": [row_to_obj(r) for r in fetch_series(conn, "gps", 24)],
-        "obd_last_7d":  [row_to_obj(r) for r in fetch_series(conn, "obd", 7*24)],
+        "obd_last_7d":  [row_to_obj(r) for r in fetch_series(conn, ("obd", "synthetic"), 7*24)],
         "diagnostics": fetch_diagnostics(conn),
     }
     last_pos = conn.execute(

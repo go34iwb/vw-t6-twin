@@ -89,11 +89,12 @@ def open_db(path):
     return conn
 
 
-def store_diagnostics(conn, ts, status, codes=None, mil=None, error=None):
+def store_diagnostics(conn, ts, status, codes=None, mil=None, error=None,
+                      source="obd"):
     conn.execute(
         "INSERT OR REPLACE INTO diagnostics "
         "(ts, source, status, mil, codes_json, error) VALUES (?,?,?,?,?,?)",
-        (ts, "obd", status, mil,
+        (ts, source, status, mil,
          json.dumps(codes) if codes is not None else None, error),
     )
     if status != "ok":
@@ -330,12 +331,13 @@ def synthetic_obd_worker(conn):
             "INSERT OR REPLACE INTO telemetry "
             "(ts, source, rpm, speed_kmh, coolant_c, battery_v, fuel_pct) "
             "VALUES (?,?,?,?,?,?,?)",
-            (ts, "obd", round(rpm, 1), round(speed, 1),
+            (ts, "synthetic", round(rpm, 1), round(speed, 1),
              round(coolant, 1), round(batt, 2), round(fuel, 1)),
         )
         if now >= next_diag:
             codes, mil = pick_dtcs(ts)
-            store_diagnostics(conn, ts, "ok", codes=codes, mil=mil)
+            store_diagnostics(conn, ts, "ok", codes=codes, mil=mil,
+                              source="synthetic")
             next_diag = now + DIAGNOSTIC_INTERVAL_S
         time.sleep(POLL_INTERVAL_S)
 
