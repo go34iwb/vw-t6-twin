@@ -5,7 +5,7 @@ Digitaler Zwilling eines VW T6 Transporter/Caravelle, Bj. 2017.
 ## Aufbau
 
 ```
-pi/         Software, die auf dem Raspberry Pi 3B+ im Bus läuft (Alternative: Zero 2 W/WH)
+pi/         Software, die auf dem Raspberry Pi 2 im Bus läuft (Details: pi/README.md)
 server/     Ingest + Export-Skripte für den Intel NUC (Proxmox LXC "twin-server")
 dashboard/  Statisches GitHub-Pages-Dashboard (Chart.js + Leaflet)
 docs/       Architektur, BOM
@@ -13,7 +13,7 @@ docs/       Architektur, BOM
 
 ## Quickstart
 
-1. **Pi vorbereiten** — siehe `pi/install.sh`
+1. **Pi (Pi 2) vorbereiten** — siehe `pi/install.sh` und `pi/README.md`
 2. **NUC/LXC einrichten** — siehe `server/install.sh`
 3. **Dashboard** — `dashboard/index.html` wird per `server/export_json.py` mit `data/latest.json` versorgt und nach GitHub Pages gepusht.
 
