@@ -1,9 +1,9 @@
 [Unit]
-Description=Run telemetry sync every 5 minutes
+Description=Run telemetry sync every minute
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=5min
+OnUnitActiveSec=1min
 Unit=sync.service
 
 [Install]

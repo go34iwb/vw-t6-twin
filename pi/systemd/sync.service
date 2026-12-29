@@ -1,7 +1,8 @@
 [Unit]
-Description=VW T6 twin — push telemetry.db to twin-server via Tailscale
-After=network-online.target tailscaled.service
+Description=VW T6 twin — push telemetry.db to twin-server (LAN at home)
+After=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-/etc/default/vw-t6-twin
 ExecStart=/usr/bin/python3 /opt/vw-t6-twin/sync.py
