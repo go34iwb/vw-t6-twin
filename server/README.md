@@ -166,6 +166,37 @@ Manual test checklist:
 4. Damaged file: Replace the SQLite file with garbage, re-run, confirm the
    service rolls back and changes nothing.
 
+## Anomaly detection
+
+Anomaly detection runs on the twin-server via `twin-anomaly.py`. Training is a
+**manual** step and must only use real trips (`source=obd`) — never synthetic
+test data, since faults must not be learned as "normal". At least 10 h of
+engine-running time is required before training.
+
+Manual training flow:
+
+```bash
+# 1. Check data availability (hours with engine running)
+sudo -u twin python3 /usr/local/bin/twin-anomaly.py status
+
+# 2. Train on real trips only (manual decision; faults must not be learned as normal)
+sudo -u twin python3 /usr/local/bin/twin-anomaly.py train --source obd
+
+# 3. Score new windows (runs automatically every 5 min via twin-anomaly.timer)
+sudo -u twin python3 /usr/local/bin/twin-anomaly.py score
+```
+
+- `twin-anomaly.py train --source obd` — trains a masked autoencoder on normal
+  trips and activates the model. Requires ≥10 h of engine-running data.
+- `twin-anomaly.py score` — scores new windows against the active model and
+  writes results to the `anomaly` table. Runs via `twin-anomaly.timer` (3 min
+  initial delay, every 5 min thereafter).
+- `twin-anomaly.py status` — reports engine-running hours per source and the
+  active model.
+
+Schema: `server/anomaly/anomaly.sql` creates `anomaly_model` and `anomaly`
+tables. The `grafana_ro` role (if it exists) is granted SELECT on both tables.
+
 ## Security
 
 - PostgreSQL uses local peer authentication — no password, no network access.

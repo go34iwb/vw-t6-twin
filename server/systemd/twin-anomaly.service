@@ -1,0 +1,8 @@
+[Unit]
+Description=VW T6 twin — anomaly detection score run
+After=postgresql.service
+
+[Service]
+User=twin
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/bin/twin-anomaly.py score

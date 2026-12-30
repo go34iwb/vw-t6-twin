@@ -18,7 +18,7 @@ id twin >/dev/null 2>&1 || sudo useradd -m -s /bin/bash twin
 echo "[1/7] Packages (apt)"
 sudo apt-get update
 sudo apt-get install -y \
-    postgresql python3 python3-psycopg2 rsync sqlite3 git openssh-server curl
+    postgresql python3 python3-psycopg2 python3-numpy rsync sqlite3 git openssh-server curl
 
 echo "[2/7] PostgreSQL configuration"
 PG_CONF_DIR="/etc/postgresql/15/main/conf.d"
@@ -55,15 +55,25 @@ echo "[6/7] Apply schema"
 sudo -u twin psql -d twin -f "$SCRIPT_DIR/schema.sql"
 echo "   -> schema applied"
 
-echo "[7/7] Install twin-ingest.py, systemd units, timers"
+echo "[7/7] Apply anomaly schema"
+sudo -u twin psql -d twin -f "$SCRIPT_DIR/anomaly.sql"
+echo "   -> anomaly schema applied"
+
+echo "[8/8] Install twin-ingest.py, twin-anomaly.py, systemd units, timers"
 sudo install -m 0755 "$SCRIPT_DIR/ingest.py" /usr/local/bin/twin-ingest.py
 sudo install -m 0755 "$SCRIPT_DIR/export_json.py" /usr/local/bin/twin-export.py
+sudo install -m 0755 "$SCRIPT_DIR/anomaly/anomaly.py" /usr/local/bin/twin-anomaly.py
 sudo cp "$SCRIPT_DIR/systemd/twin-ingest.service" "$SCRIPT_DIR/systemd/twin-ingest.timer" \
-      "$SCRIPT_DIR/systemd/twin-export.service" "$SCRIPT_DIR/systemd/twin-export.timer" /etc/systemd/system/
+      "$SCRIPT_DIR/systemd/twin-export.service" "$SCRIPT_DIR/systemd/twin-export.timer" \
+      "$SCRIPT_DIR/systemd/twin-anomaly.service" "$SCRIPT_DIR/systemd/twin-anomaly.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now twin-ingest.timer
+sudo systemctl enable --now twin-ingest.timer twin-anomaly.timer
 # twin-export.timer installed but NOT enabled: publishing is manual
-echo "   -> twin-ingest.timer enabled; twin-export.timer installed but NOT enabled"
+if sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='grafana_ro'" | grep -q 1; then
+  sudo -u twin psql -d twin -c "GRANT SELECT ON TABLE anomaly, anomaly_model TO grafana_ro" >/dev/null
+  echo "   -> granted SELECT on anomaly, anomaly_model to grafana_ro"
+fi
+echo "   -> twin-ingest.timer and twin-anomaly.timer enabled; twin-export.timer installed but NOT enabled"
 
 echo
 echo "=== Install done ==="
