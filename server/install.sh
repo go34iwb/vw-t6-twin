@@ -52,8 +52,11 @@ sudo install -m 0755 export_json.py /usr/local/bin/twin-export.py
 sudo cp systemd/twin-ingest.service systemd/twin-ingest.timer \
       systemd/twin-export.service systemd/twin-export.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now twin-ingest.timer twin-export.timer
-echo "   -> twin-ingest.timer and twin-export.timer enabled and running"
+# twin-export.timer is installed but NOT enabled: publishing to GitHub Pages
+# is a manual decision and must be triggered by the operator.
+sudo systemctl enable --now twin-ingest.timer
+echo "   -> twin-ingest.timer enabled; twin-export.timer installed but NOT enabled"
+echo "   -> Publishing to GitHub Pages is manual: enable twin-export.timer when ready"
 
 echo
 echo "=== Install done ==="

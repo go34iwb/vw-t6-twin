@@ -57,12 +57,15 @@ Restore must use the same settings to avoid encoding mismatches.
 
 ```bash
 # Services active?
-systemctl is-active postgresql twin-ingest.timer twin-export.timer
+systemctl is-active postgresql twin-ingest.timer
+# twin-export.timer is installed but NOT enabled by default.
+# Enable it manually when you are ready to publish:
+#   systemctl enable --now twin-export.timer
 
 # Ingest ran successfully?
 journalctl -u twin-ingest.service -n 10 --no-pager
 
-# Export ran successfully?
+# Export ran successfully (only if twin-export.timer is enabled)?
 journalctl -u twin-export.service -n 10 --no-pager
 
 # Master DB exists and is owned by twin?
@@ -125,6 +128,25 @@ OBD telemetry (rpm, speed_kmh, coolant_c, battery_v, fuel_pct) and diagnostics
 to `data/latest.json`. Real GPS coordinates (lat/lon/alt_m) are collected on the
 Pi and stored in the master DB on the twin server, but never exported to the
 public dashboard.
+
+## Retiring the old synthetic generator (do not remove yet)
+
+The server still carries the legacy synthetic test-data setup from before the
+Pi produced its own OBD data. It can be retired once the Pi-to-PostgreSQL
+pipeline is fully proven:
+
+| Path | Owner | Purpose |
+|---|---|---|
+| `/opt/twin-synthetic/gen_synthetic_pi_db.py` | root | Legacy synthetic DB generator |
+| `/var/lib/twin/incoming-synthetic/` | twin | Legacy incoming directory |
+| `/var/lib/twin/incoming-synthetic/telemetry_synthetic.db` | root | Legacy synthetic telemetry DB |
+| `/var/lib/twin/telemetry-synthetic.db` | twin | Legacy master DB |
+
+Retirement steps (not yet performed):
+1. Stop and disable `twin-ingest.timer` if it points at the synthetic paths.
+2. Confirm `twin-ingest.service` now uses `/var/lib/twin/telemetry.db` and `/var/lib/twin/incoming`.
+3. Verify the new `twin` database receives real/synthetic Pi data via `incoming/`.
+4. Remove `/opt/twin-synthetic/`, `/var/lib/twin/incoming-synthetic/`, and `/var/lib/twin/telemetry-synthetic.db`.
 
 ## Security
 
