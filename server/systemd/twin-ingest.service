@@ -1,5 +1,6 @@
 [Unit]
 Description=Merge incoming Pi telemetry.db into master DB
+After=postgresql.service
 
 [Service]
 User=twin

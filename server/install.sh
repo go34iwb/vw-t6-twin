@@ -10,12 +10,14 @@ set -euo pipefail
 
 echo "=== VW T6 Digital Twin — twin-server install ==="
 
-echo "[1/6] Packages (apt)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+echo "[1/7] Packages (apt)"
 sudo apt-get update
 sudo apt-get install -y \
     postgresql python3 python3-psycopg2 rsync sqlite3 git openssh-server curl
 
-echo "[2/6] PostgreSQL configuration"
+echo "[2/7] PostgreSQL configuration"
 PG_CONF_DIR="/etc/postgresql/15/main/conf.d"
 PG_CONF_FILE="$PG_CONF_DIR/twin.conf"
 sudo mkdir -p "$PG_CONF_DIR"
@@ -28,12 +30,12 @@ timezone = 'UTC'
 EOF
 echo "   -> $PG_CONF_FILE installed"
 
-echo "[3/6] Restart PostgreSQL to apply configuration"
+echo "[3/7] Restart PostgreSQL to apply configuration"
 sudo systemctl enable --now postgresql
 sudo systemctl restart postgresql
 echo "   -> postgresql enabled and running"
 
-echo "[4/6] PostgreSQL role and database (only if missing)"
+echo "[4/7] PostgreSQL role and database (only if missing)"
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='twin'" | grep -q 1 || \
     sudo -u postgres createuser twin
 echo "   -> role 'twin' ensured"
@@ -41,24 +43,24 @@ sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='twin'" | gr
     sudo -u postgres createdb -O twin -T template0 -E UTF8 --locale=C.UTF-8 twin
 echo "   -> database 'twin' owned by 'twin' ensured"
 
-echo "[5/6] Twin data directory"
+echo "[5/7] Twin data directory"
 sudo mkdir -p /var/lib/twin/incoming /var/lib/twin
 sudo chown -R twin:twin /var/lib/twin
 echo "   -> /var/lib/twin and /var/lib/twin/incoming owned by twin:twin"
 
-echo "[6/6] Apply schema"
-sudo -u twin psql -d twin -f /opt/vw-t6-twin/server/schema.sql
+echo "[6/7] Apply schema"
+sudo -u twin psql -d twin -f "$SCRIPT_DIR/schema.sql"
 echo "   -> schema applied"
 
-echo "[7/6] Install twin-ingest.py, systemd units, timers"
+echo "[7/7] Install twin-ingest.py, systemd units, timers"
 sudo install -m 0755 ingest.py /usr/local/bin/twin-ingest.py
 sudo install -m 0755 export_json.py /usr/local/bin/twin-export.py
 sudo cp systemd/twin-ingest.service systemd/twin-ingest.timer \
       systemd/twin-export.service systemd/twin-export.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-# twin-ingest.timer NOT enabled yet: operator enables after verifying schema
+sudo systemctl enable --now twin-ingest.timer
 # twin-export.timer installed but NOT enabled: publishing is manual
-echo "   -> twin-ingest.timer and twin-export.timer installed but NOT enabled"
+echo "   -> twin-ingest.timer enabled; twin-export.timer installed but NOT enabled"
 
 echo
 echo "=== Install done ==="

@@ -1,5 +1,6 @@
 [Unit]
 Description=Export telemetry to JSON + push to GitHub Pages
+ConditionPathExists=/etc/twin-publish-enabled
 
 [Service]
 User=twin
@@ -7,5 +8,4 @@ Type=oneshot
 Environment=TWIN_REPO=/opt/vw-t6-twin-repo
 Environment=TWIN_PUSH=1
 Environment=TWIN_MASTER_DB=/var/lib/twin/telemetry.db
-ConditionPathExists=/etc/twin-publish-enabled
 ExecStart=/usr/bin/python3 /usr/local/bin/twin-export.py

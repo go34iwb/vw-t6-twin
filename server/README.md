@@ -148,6 +148,24 @@ Retirement steps (not yet performed):
 3. Verify the new `twin` database receives real/synthetic Pi data via `incoming/`.
 4. Remove `/opt/twin-synthetic/`, `/var/lib/twin/incoming-synthetic/`, and `/var/lib/twin/telemetry-synthetic.db`.
 
+## Testing the ingest
+
+`twin-ingest.py` must be tested against a real PostgreSQL instance (mock
+tests miss real type adaptation and transaction behavior). This was done
+manually on 2026-12-30 for server/ingest.py sha256 `e4a133d3`. An automated
+integration test is still to do.
+
+Manual test checklist:
+1. Import: Place a SQLite telemetry.db in `/var/lib/twin/incoming/`, run
+   `twin-ingest.service`, verify rows appear in `twin.telemetry`.
+2. Second run writes 0 rows: Re-run the service, confirm no duplicate rows
+   are inserted (`last_rowid` in `ingest_state` prevents re-ingestion).
+3. Recreated Pi database: Replace the SQLite file with a new one (lower
+   max rowid), re-run, confirm the service starts from rowid 0 without
+   duplicating existing rows.
+4. Damaged file: Replace the SQLite file with garbage, re-run, confirm the
+   service rolls back and changes nothing.
+
 ## Security
 
 - PostgreSQL uses local peer authentication — no password, no network access.

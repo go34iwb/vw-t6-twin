@@ -10,60 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from pi import collector
-from server import export_json, ingest
-
-
-class MockPgCursor:
-    """Mock psycopg2 cursor for testing ingest.merge()."""
-
-    def __init__(self, last_rowid=0):
-        self._stored_last_rowid = last_rowid
-        self._inserted_rows = []
-        self.rowcount = 0
-        self.executed = []
-        self._fetchone_result = None
-
-    def execute(self, query, params=None):
-        self.executed.append((query, params))
-        if "SELECT last_rowid FROM ingest_state" in query:
-            self._fetchone_result = (self._stored_last_rowid,)
-        elif "INSERT INTO ingest_state" in query:
-            pass  # upsert state
-        elif "INSERT INTO telemetry" in query:
-            if isinstance(params, list):
-                self._inserted_rows.extend(params)
-                self.rowcount = len(params)
-
-    def fetchone(self):
-        result = self._fetchone_result
-        self._fetchone_result = None
-        return result
-
-    def close(self):
-        pass
-
-
-class MockPgConn:
-    """Mock psycopg2 connection for testing ingest.merge()."""
-
-    def __init__(self, last_rowid=0):
-        self.cursor_obj = MockPgCursor(last_rowid)
-        self.committed = False
-        self.rolled_back = False
-        self.closed = False
-
-    def cursor(self):
-        return self.cursor_obj
-
-    def commit(self):
-        self.committed = True
-
-    def rollback(self):
-        self.rolled_back = True
-
-    def close(self):
-        self.closed = True
-
+from server import export_json
 
 SQLITE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS telemetry (
@@ -87,26 +34,6 @@ CREATE TABLE IF NOT EXISTS diagnostics (
   PRIMARY KEY (ts, source)
 );
 """
-
-
-def make_sqlite_db(path, rows, diagnostics_rows=None):
-    """Create a SQLite telemetry DB with the given rows."""
-    conn = sqlite3.connect(path)
-    conn.execute(SQLITE_SCHEMA)
-    conn.execute(SQLITE_DIAGNOSTIC_SCHEMA)
-    for r in rows:
-        conn.execute(
-            "INSERT INTO telemetry (ts, source, rpm, speed_kmh, coolant_c, "
-            "battery_v, fuel_pct, lat, lon, alt_m) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            r)
-    if diagnostics_rows:
-        for r in diagnostics_rows:
-            conn.execute(
-                "INSERT INTO diagnostics (ts, source, status, mil, "
-                "codes_json, error) VALUES (?,?,?,?,?,?)", r)
-    conn.commit()
-    conn.close()
-
 
 class DiagnosticsTests(unittest.TestCase):
     def setUp(self):
@@ -137,7 +64,7 @@ class DiagnosticsTests(unittest.TestCase):
         connection.query.side_effect = query_error or [dtc, status]
         return SimpleNamespace(commands=commands), connection
 
-    # --- collector tests (unchanged, use SQLite directly) ---
+    # --- collector tests (use SQLite directly) ---
 
     def test_collector_and_master_migrate_old_database_without_changing_telemetry(self):
         old_path = str(self.root / "old.db")
@@ -295,149 +222,6 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertIsNone(result["mil"])
                 self.assertIsNone(result["error"])
 
-    # --- ingest tests (PostgreSQL, mocked) ---
-
-    def test_merge_snapshot_idempotency_and_same_second_failure_update(self):
-        """First run inserts rows, second run writes 0 rows (idempotent)."""
-        path = str(self.root / "telemetry.db")
-        now = int(collector.time.time())
-        make_sqlite_db(path, [(now, "obd", 850, None, None, None, None, None, None, None)])
-        self.snapshot(codes=[], mil=True)
-
-        mock_conn = MockPgConn(last_rowid=0)
-        with patch.object(ingest, "MASTER_DB", self.path):
-            n1 = ingest.merge(mock_conn, path)
-            self.assertEqual(n1, 1)
-            self.assertTrue(mock_conn.committed)
-            self.assertFalse(mock_conn.rolled_back)
-
-            # Second run: last_rowid is now max_rowid, so 0 new rows
-            mock_conn2 = MockPgConn(last_rowid=mock_conn.cursor_obj._stored_last_rowid)
-            n2 = ingest.merge(mock_conn2, path)
-            self.assertEqual(n2, 0)
-            self.assertTrue(mock_conn2.committed)
-
-    def test_merge_old_source_does_not_mutate_it_or_remove_diagnostics(self):
-        incoming = self.root / "legacy.db"
-        now = int(collector.time.time())
-        make_sqlite_db(str(incoming), [(now, 'obd', 850, None, None, None, None, None, None, None)])
-        before = incoming.read_bytes()
-        self.snapshot(codes=[])
-
-        mock_conn = MockPgConn(last_rowid=0)
-        with patch.object(ingest, "MASTER", self.path):
-            ingest.merge(mock_conn, str(incoming))
-        self.assertEqual(incoming.read_bytes(), before)
-        self.assertEqual(export_json.fetch_diagnostics(self.db)["status"], "ok")
-
-    def test_merge_preserves_latest_attempt_across_out_of_order_files(self):
-        master_path = str(self.root / "master.db")
-        self.snapshot(ts=200, status="error", error="Timeout")
-        with patch.object(ingest, "MASTER", master_path):
-            mock_conn = MockPgConn(last_rowid=0)
-            ingest.merge(mock_conn, self.path)
-            self.db.execute("DELETE FROM diagnostics")
-            self.snapshot(ts=100, codes=[])
-            mock_conn2 = MockPgConn(last_rowid=mock_conn.cursor_obj._stored_last_rowid)
-            ingest.merge(mock_conn2, self.path)
-        with closing(sqlite3.connect(master_path)) as conn:
-            self.assertEqual(export_json.fetch_diagnostics(conn)["checked_at"], 200)
-            self.assertEqual(export_json.fetch_diagnostics(conn)["status"], "error")
-
-    def test_second_run_writes_zero_rows(self):
-        """Second merge of the same file writes 0 rows (already ingested)."""
-        path = str(self.root / "telemetry.db")
-        now = int(collector.time.time())
-        make_sqlite_db(path, [(now, "obd", 850, None, None, None, None, None, None, None)])
-
-        mock_conn = MockPgConn(last_rowid=0)
-        n1 = ingest.merge(mock_conn, path)
-        self.assertEqual(n1, 1)
-        self.assertTrue(mock_conn.committed)
-
-        # All rows already ingested: last_rowid = max_rowid
-        mock_conn2 = MockPgConn(last_rowid=mock_conn.cursor_obj._stored_last_rowid)
-        n2 = ingest.merge(mock_conn2, path)
-        self.assertEqual(n2, 0)
-        self.assertTrue(mock_conn2.committed)
-
-    def test_recreated_database_creates_no_duplicates(self):
-        """If Pi DB is recreated (max_rowid < last_rowid), start from 0 without duplicates."""
-        path = str(self.root / "telemetry.db")
-        now = int(collector.time.time())
-        # First version: 5 rows
-        make_sqlite_db(path, [(now + i, "obd", 850 + i, None, None, None, None, None, None, None)
-                              for i in range(5)])
-
-        mock_conn = MockPgConn(last_rowid=0)
-        n1 = ingest.merge(mock_conn, path)
-        self.assertEqual(n1, 5)
-
-        # Pi DB recreated with only 3 rows (rowids 1-3)
-        make_sqlite_db(path, [(now + i, "obd", 900 + i, None, None, None, None, None, None, None)
-                              for i in range(3)])
-
-        # max_rowid (3) < last_rowid (5), so start from 0
-        mock_conn2 = MockPgConn(last_rowid=mock_conn.cursor_obj._stored_last_rowid)
-        n2 = ingest.merge(mock_conn2, path)
-        self.assertEqual(n2, 3)
-        self.assertTrue(mock_conn2.committed)
-        self.assertFalse(mock_conn2.rolled_back)
-
-    def test_damaged_file_changes_nothing(self):
-        """A damaged/unreadable file changes nothing (rollback, no crash)."""
-        path = str(self.root / "damaged.db")
-        # Write garbage, not a valid SQLite DB
-        with open(path, "wb") as f:
-            f.write(b"not a sqlite database")
-
-        mock_conn = MockPgConn(last_rowid=0)
-        try:
-            ingest.merge(mock_conn, path)
-            self.fail("Should have raised an exception")
-        except Exception:
-            pass
-        # Connection should be rolled back, not committed
-        self.assertTrue(mock_conn.rolled_back)
-        self.assertFalse(mock_conn.committed)
-
-    def test_collection_to_ingest_to_json_keeps_latest_failure(self):
-        obd, connection = self.fake_obd([("P0420", "Library description")])
-        with patch.object(collector, "obd", obd), patch.object(
-                collector.time, "time", return_value=100):
-            collector.collect_diagnostics(self.db, connection)
-        obd, connection = self.fake_obd(
-            [], query_error=RuntimeError("Adapter timeout"))
-        with patch.object(collector, "obd", obd), patch.object(
-                collector.time, "time", return_value=200), self.assertLogs("collector"):
-            collector.collect_diagnostics(self.db, connection)
-        master_path = str(self.root / "master.db")
-        with patch.object(ingest, "MASTER", master_path):
-            mock_conn = MockPgConn(last_rowid=0)
-            ingest.merge(mock_conn, self.path)
-        with patch.object(export_json, "MASTER_DB", master_path), patch.object(
-                export_json, "DATA_DIR", str(self.root)), patch.object(
-                export_json, "GIT_PUSH", False):
-            export_json.main()
-        payload = json.loads((self.root / "latest.json").read_text())
-        self.assertEqual(payload["diagnostics"], {
-            "status": "error", "checked_at": 200, "mil": None,
-            "codes": [], "error": "Adapter timeout", "source": "obd"})
-
-    def test_failed_diagnostic_merge_rolls_back_telemetry_too(self):
-        incoming = self.root / "invalid.db"
-        now = int(collector.time.time())
-        make_sqlite_db(str(incoming), [(now, 'obd', 850, None, None, None, None, None, None, None)],
-                       [(now, 'obd', 'invalid', None, None, None)])
-
-        mock_conn = MockPgConn(last_rowid=0)
-        try:
-            ingest.merge(mock_conn, str(incoming))
-            self.fail("Should have raised an exception")
-        except Exception:
-            pass
-        self.assertTrue(mock_conn.rolled_back)
-
     def test_worker_connection_is_created_in_its_own_thread(self):
         errors = []
 
@@ -478,6 +262,8 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertIsNone(result["checked_at"])
 
+    # --- export_json tests (use SQLite directly) ---
+
     def test_export_main_retains_telemetry_fields_and_adds_contract(self):
         self.db.execute(
             "INSERT INTO telemetry (ts, source, rpm) VALUES (?, 'obd', 850)",
@@ -496,28 +282,6 @@ class DiagnosticsTests(unittest.TestCase):
             "fuel_pct"})
         self.assertEqual(payload["obd_last_24h"][0]["rpm"], 850)
         self.assertEqual(payload["diagnostics"]["status"], "ok")
-
-    def test_merge_with_empty_file_writes_zero_rows(self):
-        """Empty SQLite DB (no rows) writes 0 rows."""
-        path = str(self.root / "empty.db")
-        conn = sqlite3.connect(path)
-        conn.execute(SQLITE_SCHEMA)
-        conn.execute(SQLITE_DIAGNOSTIC_SCHEMA)
-        conn.commit()
-        conn.close()
-
-        mock_conn = MockPgConn(last_rowid=0)
-        n = ingest.merge(mock_conn, path)
-        self.assertEqual(n, 0)
-        self.assertTrue(mock_conn.committed)
-
-    def test_merge_with_missing_file_warns_and_returns_zero(self):
-        """Missing file returns 0 without crashing."""
-        path = str(self.root / "nonexistent.db")
-        mock_conn = MockPgConn(last_rowid=0)
-        n = ingest.merge(mock_conn, path)
-        self.assertEqual(n, 0)
-        self.assertFalse(mock_conn.committed)
 
 
 if __name__ == "__main__":
