@@ -1,6 +1,8 @@
 [Unit]
 Description=Merge incoming Pi telemetry.db into master DB
+After=postgresql.service
 
 [Service]
+User=twin
 Type=oneshot
 ExecStart=/usr/bin/python3 /usr/local/bin/twin-ingest.py

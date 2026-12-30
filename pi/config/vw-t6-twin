@@ -1,0 +1,33 @@
+# VW T6 Digital Twin — Pi configuration
+# Source this file: . /etc/default/vw-t6-twin
+# Edited by hand; install.sh is idempotent and will overwrite with the template.
+
+# --- Telemetry database -------------------------------------------------
+TWIN_DB="/var/lib/twin/telemetry.db"
+
+# --- OBD data source (switchable) --------------------------------------
+# synthetic  -> simulated values (no hardware needed; default for now)
+# elm327     -> real ELM327 via python-OBD (Bluetooth rfcomm)
+# Change this setting and restart the service to switch sources.
+TWIN_OBD_SOURCE="synthetic"
+
+# --- Polling intervals (seconds) ---------------------------------------
+TWIN_OBD_INTERVAL="5"
+TWIN_GPS_INTERVAL="10"
+TWIN_MOVE_MIN_KMH="5"
+TWIN_DIAGNOSTIC_INTERVAL="60"
+
+# --- GPS reference position (synthetic mode only) ----------------------
+TWIN_BASE_LAT="48.1476"
+TWIN_BASE_LON="11.5755"
+
+# --- Continuous sync to the twin server --------------------------------
+# At home: LAN address, no Tailscale. On the road: Tailscale (future).
+TWIN_REMOTE="twin@192.168.68.118:/var/lib/twin/incoming/telemetry.db"
+TWIN_SYNC_INTERVAL="60"
+TWIN_SSH_KEY="/root/.ssh/twin-sync"
+
+# --- Ignition watchdog (GPIO3 / physical pin 5; LOW = ignition on) -----
+TWIN_IGN_DELAY="60"
+TWIN_IGN_DRYRUN="0"
+TWIN_IGN_POLL_INTERVAL="2"

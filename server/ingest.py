@@ -1,115 +1,89 @@
 #!/usr/bin/env python3
+"""Merge new rows from the Pi's SQLite copy into PostgreSQL.
+
+Per file and table, only rows with rowid > last_rowid are read. Data and
+ingest_state are written in one transaction, so a failed run changes nothing.
 """
-Merges incoming Pi SQLite db into the master DB on the NUC.
-Deduplicates via (ts, source) primary key.
-"""
+import logging
 import os
 import sqlite3
-import logging
+import sys
 from pathlib import Path
 
-MASTER = os.environ.get("TWIN_MASTER_DB", "/var/lib/twin/telemetry.db")
-INCOMING_DIR = os.environ.get("TWIN_INCOMING", "/var/lib/twin/incoming")
+import psycopg2
+from psycopg2.extras import execute_values
 
-logging.basicConfig(level=logging.INFO,
-                    format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+DSN = os.environ.get("TWIN_PG_DSN", "dbname=twin")
+INCOMING = os.environ.get("TWIN_INCOMING", "/var/lib/twin/incoming")
+BATCH = 5000
 log = logging.getLogger("ingest")
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS telemetry (
-  ts INTEGER NOT NULL,
-  source TEXT NOT NULL,
-  rpm REAL, speed_kmh REAL, coolant_c REAL,
-  battery_v REAL, fuel_pct REAL,
-  lat REAL, lon REAL, alt_m REAL,
-  PRIMARY KEY (ts, source)
-);
-"""
-
-DIAGNOSTIC_SCHEMA = """
-CREATE TABLE IF NOT EXISTS diagnostics (
-  ts INTEGER NOT NULL,
-  source TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('ok', 'unavailable', 'error')),
-  mil INTEGER CHECK (mil IN (0, 1)),
-  codes_json TEXT,
-  error TEXT,
-  PRIMARY KEY (ts, source)
-);
-"""
+TABLES = {
+    "telemetry": (
+        "ts, source, rpm, speed_kmh, coolant_c, battery_v, fuel_pct, lat, lon, alt_m",
+        "ts, source, rpm, speed_kmh, coolant_c, battery_v, fuel_pct, lat, lon, alt_m",
+        "(to_timestamp(%s), %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+    ),
+    "diagnostics": (
+        "ts, source, status, mil, codes_json, error",
+        "ts, source, status, mil, codes, error",
+        "(to_timestamp(%s), %s, %s, %s::int::boolean, %s::jsonb, %s)",
+    ),
+}
 
 
-def open_db(path):
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    conn = sqlite3.connect(path, isolation_level=None, timeout=10)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute(SCHEMA)
-    conn.execute(DIAGNOSTIC_SCHEMA)
-    return conn
-
-
-def merge(incoming_path):
-    if not os.path.exists(incoming_path):
-        log.warning("missing %s", incoming_path)
+def merge_table(src, cur, key, table):
+    src_cols, dst_cols, template = TABLES[table]
+    if not src.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                       (table,)).fetchone():
         return 0
-    master = open_db(MASTER)
-    src = None
+    max_rowid = src.execute(f"SELECT max(rowid) FROM {table}").fetchone()[0] or 0
+    cur.execute("SELECT last_rowid FROM ingest_state WHERE table_name = %s", (key,))
+    row = cur.fetchone()
+    last = row[0] if row else 0
+    if max_rowid < last:
+        log.info("%s: Pi database was recreated, reading from the start", key)
+        last = 0
+    updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in dst_cols.split(", ")[2:])
+    sql = (f"INSERT INTO {table} ({dst_cols}) VALUES %s "
+           f"ON CONFLICT (source, ts) DO UPDATE SET {updates}")
+    count = 0
+    rows = src.execute(f"SELECT {src_cols} FROM {table} "
+                       "WHERE rowid > ? AND rowid <= ? ORDER BY rowid", (last, max_rowid))
+    while batch := rows.fetchmany(BATCH):
+        execute_values(cur, sql, batch, template=template, page_size=1000)
+        count += len(batch)
+    cur.execute("INSERT INTO ingest_state (table_name, last_rowid) VALUES (%s, %s) "
+                "ON CONFLICT (table_name) DO UPDATE SET "
+                "last_rowid = EXCLUDED.last_rowid, updated_at = now()", (key, max_rowid))
+    return count
+
+
+def merge(pg, path):
+    src = sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
     try:
-        # Never migrate or change journal mode on the incoming rsync copy.
-        src = sqlite3.connect(
-            Path(incoming_path).resolve().as_uri() + "?mode=ro",
-            uri=True, timeout=10)
         src.execute("BEGIN")
-        rows = src.execute(
-            "SELECT ts, source, rpm, speed_kmh, coolant_c, battery_v, "
-            "fuel_pct, lat, lon, alt_m FROM telemetry").fetchall()
-        has_diagnostics = src.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='diagnostics'"
-        ).fetchone()
-        diagnostic_rows = src.execute(
-            "SELECT ts, source, status, mil, codes_json, error FROM diagnostics"
-        ).fetchall() if has_diagnostics else []
-        master.execute("BEGIN")
-        master.executemany(
-            "INSERT OR REPLACE INTO telemetry VALUES (?,?,?,?,?,?,?,?,?,?)",
-            rows)
-        master.executemany(
-            "INSERT INTO diagnostics "
-            "(ts, source, status, mil, codes_json, error) VALUES (?,?,?,?,?,?) "
-            "ON CONFLICT(ts, source) DO UPDATE SET "
-            "status=excluded.status, mil=excluded.mil, "
-            "codes_json=excluded.codes_json, error=excluded.error "
-            "WHERE diagnostics.status IS NOT excluded.status "
-            "OR diagnostics.mil IS NOT excluded.mil "
-            "OR diagnostics.codes_json IS NOT excluded.codes_json "
-            "OR diagnostics.error IS NOT excluded.error",
-            diagnostic_rows)
-        n = master.total_changes
-        master.execute("COMMIT")
-    except Exception:
-        if master.in_transaction:
-            master.execute("ROLLBACK")
-        raise
+        with pg, pg.cursor() as cur:  # commits on success, rolls back on error
+            return {t: merge_table(src, cur, f"{Path(path).name}:{t}", t) for t in TABLES}
     finally:
-        if src is not None:
-            src.close()
-        master.close()
-    log.info("merged %d rows from %s into %s", len(rows),
-             incoming_path, MASTER)
-    log.info("read %d diagnostic snapshots from %s", len(diagnostic_rows),
-             incoming_path)
-    return n
+        src.close()
 
 
 def main():
-    for fname in os.listdir(INCOMING_DIR):
-        if fname.startswith("telemetry") and fname.endswith(".db"):
-            p = os.path.join(INCOMING_DIR, fname)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    failed = False
+    pg = psycopg2.connect(DSN)
+    try:
+        for path in sorted(Path(INCOMING).glob("telemetry*.db")):
             try:
-                merge(p)
+                log.info("%s: new rows %s", path.name, merge(pg, path))
             except Exception:
-                log.exception("failed merging %s", p)
+                failed = True
+                log.exception("%s: import failed, nothing changed", path.name)
+    finally:
+        pg.close()
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

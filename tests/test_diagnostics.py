@@ -10,13 +10,36 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from pi import collector
-from server import export_json, ingest
+from server import export_json
 
+SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS telemetry (
+  ts INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  rpm REAL, speed_kmh REAL, coolant_c REAL,
+  battery_v REAL, fuel_pct REAL,
+  lat REAL, lon REAL, alt_m REAL,
+  PRIMARY KEY (ts, source)
+);
+"""
+
+SQLITE_DIAGNOSTIC_SCHEMA = """
+CREATE TABLE IF NOT EXISTS diagnostics (
+  ts INTEGER NOT NULL,
+  source TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('ok', 'unavailable', 'error')),
+  mil INTEGER CHECK (mil IN (0, 1)),
+  codes_json TEXT,
+  error TEXT,
+  PRIMARY KEY (ts, source)
+);
+"""
 
 class DiagnosticsTests(unittest.TestCase):
     def setUp(self):
         # Keep all test DBs and WAL sidecars inside the project.
-        self.root = Path(__file__).resolve().parent / (".runtime-" + uuid.uuid4().hex)
+        self.root = Path(__file__).resolve().parent / (
+            ".runtime-" + uuid.uuid4().hex)
         self.root.mkdir()
         self.addCleanup(shutil.rmtree, self.root)
         self.path = str(self.root / "telemetry.db")
@@ -41,13 +64,15 @@ class DiagnosticsTests(unittest.TestCase):
         connection.query.side_effect = query_error or [dtc, status]
         return SimpleNamespace(commands=commands), connection
 
+    # --- collector tests (use SQLite directly) ---
+
     def test_collector_and_master_migrate_old_database_without_changing_telemetry(self):
         old_path = str(self.root / "old.db")
         with closing(sqlite3.connect(old_path)) as conn, conn:
-            conn.execute(ingest.SCHEMA)
+            conn.execute(SQLITE_SCHEMA)
             conn.execute(
                 "INSERT INTO telemetry (ts, source, rpm) VALUES (1, 'obd', 850)")
-        for opener in (collector.open_db, ingest.open_db, collector.open_db):
+        for opener in (collector.open_db, collector.open_db):
             conn = opener(old_path)
             try:
                 self.assertEqual(conn.execute(
@@ -63,7 +88,7 @@ class DiagnosticsTests(unittest.TestCase):
     def test_legacy_database_exports_unavailable(self):
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)
-        conn.execute(ingest.SCHEMA)
+        conn.execute(SQLITE_SCHEMA)
         self.assertEqual(export_json.fetch_diagnostics(conn), {
             "status": "unavailable", "checked_at": None, "mil": None,
             "codes": [], "error": None})
@@ -197,47 +222,6 @@ class DiagnosticsTests(unittest.TestCase):
                 self.assertIsNone(result["mil"])
                 self.assertIsNone(result["error"])
 
-    def test_merge_snapshot_idempotency_and_same_second_failure_update(self):
-        self.snapshot(codes=[], mil=True)
-        master_path = str(self.root / "master.db")
-        with patch.object(ingest, "MASTER", master_path):
-            self.assertEqual(ingest.merge(self.path), 1)
-            self.assertEqual(ingest.merge(self.path), 0)
-            self.snapshot(status="error", error="Disconnected")
-            self.assertEqual(ingest.merge(self.path), 1)
-            self.assertEqual(ingest.merge(self.path), 0)
-        with closing(sqlite3.connect(master_path)) as conn:
-            self.assertEqual(conn.execute(
-                "SELECT COUNT(*) FROM diagnostics").fetchone()[0], 1)
-            self.assertEqual(export_json.fetch_diagnostics(conn)["status"], "error")
-
-    def test_merge_old_source_does_not_mutate_it_or_remove_diagnostics(self):
-        incoming = self.root / "legacy.db"
-        with closing(sqlite3.connect(incoming)) as conn, conn:
-            conn.execute(ingest.SCHEMA)
-            conn.execute(
-                "INSERT INTO telemetry (ts, source, rpm) VALUES (1, 'obd', 850)")
-        before = incoming.read_bytes()
-        self.snapshot(codes=[])
-        with patch.object(ingest, "MASTER", self.path):
-            ingest.merge(str(incoming))
-        self.assertEqual(incoming.read_bytes(), before)
-        self.assertEqual(export_json.fetch_diagnostics(self.db)["status"], "ok")
-        self.assertEqual(self.db.execute(
-            "SELECT rpm FROM telemetry WHERE ts=1").fetchone()[0], 850)
-
-    def test_merge_preserves_latest_attempt_across_out_of_order_files(self):
-        master_path = str(self.root / "master.db")
-        self.snapshot(ts=200, status="error", error="Timeout")
-        with patch.object(ingest, "MASTER", master_path):
-            ingest.merge(self.path)
-            self.db.execute("DELETE FROM diagnostics")
-            self.snapshot(ts=100, codes=[])
-            ingest.merge(self.path)
-        with closing(sqlite3.connect(master_path)) as conn:
-            self.assertEqual(export_json.fetch_diagnostics(conn)["checked_at"], 200)
-            self.assertEqual(export_json.fetch_diagnostics(conn)["status"], "error")
-
     def test_worker_connection_is_created_in_its_own_thread(self):
         errors = []
 
@@ -278,6 +262,8 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertIsNone(result["checked_at"])
 
+    # --- export_json tests (use SQLite directly) ---
+
     def test_export_main_retains_telemetry_fields_and_adds_contract(self):
         self.db.execute(
             "INSERT INTO telemetry (ts, source, rpm) VALUES (?, 'obd', 850)",
@@ -289,54 +275,13 @@ class DiagnosticsTests(unittest.TestCase):
             export_json.main()
         payload = json.loads((self.root / "latest.json").read_text())
         self.assertEqual(set(payload), {
-            "generated_at", "obd_last_24h", "gps_last_24h",
+            "generated_at", "obd_last_24h",
             "obd_last_7d", "diagnostics"})
         self.assertEqual(set(payload["obd_last_24h"][0]), {
             "ts", "rpm", "speed_kmh", "coolant_c", "battery_v",
-            "fuel_pct", "lat", "lon", "alt_m"})
+            "fuel_pct"})
         self.assertEqual(payload["obd_last_24h"][0]["rpm"], 850)
         self.assertEqual(payload["diagnostics"]["status"], "ok")
-
-    def test_collection_to_ingest_to_json_keeps_latest_failure(self):
-        obd, connection = self.fake_obd([("P0420", "Library description")])
-        with patch.object(collector, "obd", obd), patch.object(
-                collector.time, "time", return_value=100):
-            collector.collect_diagnostics(self.db, connection)
-        obd, connection = self.fake_obd(
-            [], query_error=RuntimeError("Adapter timeout"))
-        with patch.object(collector, "obd", obd), patch.object(
-                collector.time, "time", return_value=200), self.assertLogs("collector"):
-            collector.collect_diagnostics(self.db, connection)
-        master_path = str(self.root / "master.db")
-        with patch.object(ingest, "MASTER", master_path):
-            ingest.merge(self.path)
-        with patch.object(export_json, "MASTER_DB", master_path), patch.object(
-                export_json, "DATA_DIR", str(self.root)), patch.object(
-                export_json, "GIT_PUSH", False):
-            export_json.main()
-        payload = json.loads((self.root / "latest.json").read_text())
-        self.assertEqual(payload["diagnostics"], {
-            "status": "error", "checked_at": 200, "mil": None,
-            "codes": [], "error": "Adapter timeout", "source": "obd"})
-
-    def test_failed_diagnostic_merge_rolls_back_telemetry_too(self):
-        incoming = self.root / "invalid.db"
-        with closing(sqlite3.connect(incoming)) as conn, conn:
-            conn.execute(ingest.SCHEMA)
-            conn.execute(
-                "INSERT INTO telemetry (ts, source, rpm) VALUES (1, 'obd', 850)")
-            conn.execute(
-                "CREATE TABLE diagnostics "
-                "(ts, source, status, mil, codes_json, error)")
-            conn.execute(
-                "INSERT INTO diagnostics VALUES (1, 'obd', 'invalid', NULL, NULL, NULL)")
-        with patch.object(ingest, "MASTER", self.path):
-            with self.assertRaises(sqlite3.IntegrityError):
-                ingest.merge(str(incoming))
-        self.assertEqual(self.db.execute(
-            "SELECT COUNT(*) FROM telemetry").fetchone()[0], 0)
-        self.assertEqual(self.db.execute(
-            "SELECT COUNT(*) FROM diagnostics").fetchone()[0], 0)
 
 
 if __name__ == "__main__":

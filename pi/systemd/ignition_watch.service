@@ -1,0 +1,15 @@
+[Unit]
+Description=VW T6 twin — ignition watchdog (GPIO3 / physical pin 5)
+After=multi-user.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/vw-t6-twin
+ExecStart=/usr/bin/python3 /opt/vw-t6-twin/ignition_watch.py
+Restart=always
+RestartSec=10
+# Intentionally NOT enabled by install.sh: otherwise the Pi shuts down after
+# TWIN_IGN_DELAY without the test jumper. Enable only after ignition testing.
+
+[Install]
+WantedBy=multi-user.target

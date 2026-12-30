@@ -1,145 +1,132 @@
 #!/bin/bash
-# VW T6 Digital Twin — Pi 3B+ bootstrap (Raspberry Pi OS Lite 64-bit)
-# Alternative: Zero 2 W/WH — gleicher 40-Pin-HAT-Standard, Script läuft unverändert.
+# VW T6 Digital Twin — Pi 2 bootstrap (Raspberry Pi OS Legacy Bookworm Lite 32-bit)
+# Hardware: Pi 2 Model B, Edimax USB Wi-Fi, u-blox G-Mouse GPS (USB, /dev/ttyACM0),
+#           no Bluetooth, no ADS1115, ignition via optocoupler on GPIO3 (pin 5).
 #
-# Ziel: headless Auto-Connect — alle Netze und Tailscale werden VORAB
-# konfiguriert, sodass der Pi bei jedem Boot selbstständig verbindet.
-# Priorität (niedrigste Kosten zuerst): Heim-WLAN > Handy-Hotspot > LTE-Stick.
-# Details: docs/ARCHITECTURE.md → "Sync-Szenarien & Auto-Connect".
+# Idempotent: safe to run repeatedly.
+# Never touches an active Wi-Fi connection.
 set -euo pipefail
 
-# --- Konfiguration (vor dem ersten Lauf ausfüllen) -----------------------------
-HOME_WIFI_SSID="DeinHeimWLAN"
-HOME_WIFI_PASS="heim-wlan-passwort"
-HOTSPOT_WIFI_SSID="DeinHandyHotspot"
-HOTSPOT_WIFI_PASS="hotspot-passwort"
-TAILSCALE_AUTH_KEY="tskey-auth-XXXX...X"   # tailscale.com → Machines → Auth Keys
-APN=""                                      # optional: APN für LTE-Stick (z. B. "iot.t-mobile")
+# --- Source default config if present -------------------------------------
+CONFIG_FILE="${TWIN_CONFIG_FILE:-/etc/default/vw-t6-twin}"
+if [ -f "$CONFIG_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$CONFIG_FILE"
+fi
 
-# TRUE  = synthetische Telemetrie (TEST) — kein OBD-Adapter nötig.
-# FALSE = echter collector.py (braucht gepairten ELM327 via BT).
-# Später nach dem ELM327-Setup einfach hier auf FALSE stellen und neu starten.
-USE_SYNTHETIC=TRUE
-# -------------------------------------------------------------------------------
+# Defaults
+TWIN_DB="${TWIN_DB:-/var/lib/twin/telemetry.db}"
+TWIN_REMOTE="${TWIN_REMOTE:-twin@192.168.68.118:/var/lib/twin/incoming/telemetry.db}"
+OPT_DIR="/opt/vw-t6-twin"
 
-# Hilfsfunktion: ist ein Platzhalter noch ungelernt?
-# Erkennbar durch: leer, "…", oder einen der vordefinierten Beispel-Werte.
-is_placeholder() {
-  case "$1" in
-    ""|*"…"*) return 0 ;;
-    "DeinHeimWLAN"|"heim-wlan-passwort"|"DeinHandyHotspot"|"hotspot-passwort") return 0 ;;
-    tskey-auth-*|"tskey-auth-XXXX...X") return 0 ;;
-    *) return 1 ;;
-  esac
-}
+echo "=== VW T6 Digital Twin — Pi 2 install ==="
 
-echo "[1/7] Packages"
+echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
-sudo apt-get install -y python3-pip python3-venv git rsync gpsd gpsd-clients \
-     bluetooth bluez rfkill pigpio python3-smbus i2c-tools network-manager
+sudo apt-get install -y --no-install-recommends \
+    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio python3-pip
 
-echo "[2/7] Python deps"
-sudo python3 -m pip install --break-system-packages \
-     obd gpsd-py3 adafruit-circuitpython-ads1x15
-
-echo "[3/7] Wi-Fi: Heim-WLAN (primär) + Handy-Hotspot (Fallback) — headless, automatisch"
-# NetworkManager-Profile: Pi verbindet sich bei jedem Boot selbst, keine Interaktion.
-if is_placeholder "$HOME_WIFI_SSID" || is_placeholder "$HOME_WIFI_PASS"; then
-  echo "   !! SKIP: HOME_WIFI_SSID/HOME_WIFI_PASS sind noch Platzhalter."
-  echo "      -> Nach dem Ausfüllen neu laufen lassen, oder manuell: nmcli connection add ..."
-else
-  sudo nmcli -No connection show 2>/dev/null | grep -q "^twin-home" || \
-    sudo nmcli connection add type wifi con-name twin-home ifname wlan0 ssid "$HOME_WIFI_SSID" \
-      sec.sec2 wpa-sec2 key-mgmt wpa-psk sec.psk "$HOME_WIFI_PASS"
-  sudo nmcli connection modify twin-home connection.autoconnect yes
-  echo "   -> Heim-WLAN-Profil 'twin-home' gesetzt (autoconnect, höchste Priorität)."
+echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
+if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
+  sudo python3 -m pip install --break-system-packages gpsd-py3 || \
+    echo "   !! pip install gpsd-py3 failed (gpsd-py3 may arrive via apt instead)"
 fi
 
-if is_placeholder "$HOTSPOT_WIFI_SSID" || is_placeholder "$HOTSPOT_WIFI_PASS"; then
-  echo "   !! SKIP: HOTSPOT_WIFI_SSID/HOTSPOT_WIFI_PASS sind noch Platzhalter."
+echo "[3/6] Wi-Fi — skip if an active Wi-Fi connection already exists"
+ACTIVE_WIFI=$(nmcli -t -f ACTIVE,NAME connection show 2>/dev/null \
+              | grep '^yes:' | head -1 | cut -d: -f2 || true)
+if [ -n "$ACTIVE_WIFI" ]; then
+  echo "   -> SKIP: active Wi-Fi connection '$ACTIVE_WIFI' exists, leaving it untouched"
 else
-  sudo nmcli -No connection show 2>/dev/null | grep -q "^twin-hotspot" || \
-    sudo nmcli connection add type wifi con-name twin-hotspot ifname wlan0 ssid "$HOTSPOT_WIFI_SSID" \
-      sec.sec2 wpa-sec2 key-mgmt wpa-psk sec.psk "$HOTSPOT_WIFI_PASS"
-  sudo nmcli connection modify twin-hotspot connection.autoconnect yes \
-    connection.autoconnect-priority -10
-  echo "   -> Hotspot-Profil 'twin-hotspot' gesetzt (autoconnect-priority -10 = Fallback)."
-fi
-if [ -n "$APN" ]; then
-  sudo nmcli -No connection show 2>/dev/null | grep -q "^twin-lte" || \
-    sudo nmcli connection add type gsm con-name twin-lte apn "$APN" \
-      autoconnect yes autoconnect-priority -20
-  echo "   -> LTE-Profil 'twin-lte' gesetzt (autoconnect-priority -20 = letzter Fallback)."
-else
-  echo "   Optional (LTE-Stick als drittes Upstream): USB-4G-Dongle + SIM einlegen,"
-  echo "   APN oben setzen und neu installieren (oder: nmcli connection add type gsm ...)."
+  echo "   -> No active Wi-Fi connection found; not configuring Wi-Fi"
+  echo "      (no credentials supplied — add a connection manually with nmcli if needed)"
 fi
 
-echo "[4/7] Tailscale (einmaliges Auth-Key, danach automatisch, Auto-Reconnect)"
-if is_placeholder "$TAILSCALE_AUTH_KEY"; then
-  echo "   !! SKIP: TAILSCALE_AUTH_KEY ist noch ein Platzhalter."
-  echo "      -> tailscale.com -> Machines -> Auth Keys erzeugen, Key oben eintragen, neu installieren."
-  echo "      -> OHNE Tailscale synchronisiert der Pi NICHT zu twin-server."
+echo "[4/6] gpsd — USB G-Mouse via /dev/serial/by-id (fallback /dev/ttyACM0)"
+GPS_DEV=""
+BY_ID=$(ls -1 /dev/serial/by-id/*u-blox* 2>/dev/null | head -1 || true)
+if [ -n "$BY_ID" ]; then
+  GPS_DEV="$BY_ID"
+  echo "   -> Using stable by-id path: $GPS_DEV"
 else
-  if ! command -v tailscale >/dev/null 2>&1; then
-    curl -fsSL https://tailscale.com/install.sh | sh
-  fi
-  if ! tailscale status >/dev/null 2>&1; then
-    sudo tailscale up --auth-key="$TAILSCALE_AUTH_KEY" --ssh --hostname=vw-t6-pi
-  fi
-  sudo systemctl enable --now tailscaled
-  echo "   -> Tailscale läuft; Key wird nach dem ersten Up verworfen (kein Klartext auf Platte)."
-  echo "      Pi-IP im Tailnet: $(tailscale ip 2>/dev/null || echo 'noch nicht verbunden')"
+  GPS_DEV="/dev/ttyACM0"
+  echo "   -> No by-id path found, using fallback: $GPS_DEV"
+fi
+sudo sed -i "s|^DEVICES=.*|DEVICES=\"$GPS_DEV\"|" /etc/default/gpsd
+sudo sed -i 's/^GPSD_OPTIONS=.*/GPSD_OPTIONS="-n"/' /etc/default/gpsd
+if grep -q '^USBAUTO=' /etc/default/gpsd; then
+  sudo sed -i 's/^USBAUTO=.*/USBAUTO="true"/' /etc/default/gpsd
+else
+  echo 'USBAUTO="true"' | sudo tee -a /etc/default/gpsd >/dev/null
+fi
+sudo usermod -aG dialout clemens 2>/dev/null || true
+sudo usermod -aG dialout gpsd 2>/dev/null || true
+sudo systemctl enable --now gpsd
+echo "   -> gpsd on $GPS_DEV, GPSD_OPTIONS='-n', USBAUTO='true'"
+
+echo "[5/6] journald persistent logs (SD card wear reduction, replaces log2ram)"
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/vw-t6-twin.conf >/dev/null <<'EOF'
+[Journal]
+Storage=persistent
+SystemMaxUse=50M
+SyncIntervalSec=5m
+EOF
+sudo systemctl restart systemd-journald
+echo "   -> journald: Storage=persistent, SystemMaxUse=50M, SyncIntervalSec=5m"
+
+echo "[6/6] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
+echo "   -> SKIP: Tailscale (added later for road use)"
+echo "   -> SKIP: Bluetooth pairing / ELM327 (no BT hardware; synthetic OBD for now)"
+echo "   -> SKIP: adafruit-ads1x15 / power_watch.service (no ADS1115 on Pi 2)"
+
+echo "[6/6] Install software, config, services, SSH key"
+sudo mkdir -p "$OPT_DIR" /var/lib/twin
+sudo cp collector.py sync.py ignition_watch.py "$OPT_DIR/"
+sudo chown -R root:root "$OPT_DIR"
+sudo chmod +x "$OPT_DIR"/*.py
+
+# Config file — only install on first run; never overwrite an existing config.
+CONFIG_DEST="/etc/default/vw-t6-twin"
+if [ -f "$CONFIG_DEST" ]; then
+  sudo install -m 0644 config/vw-t6-twin "${CONFIG_DEST}.new"
+  echo "   -> Existing config kept; new template written to ${CONFIG_DEST}.new"
+else
+  sudo install -m 0644 config/vw-t6-twin "$CONFIG_DEST"
+  echo "   -> Config installed: $CONFIG_DEST"
 fi
 
-echo "[5/7] ELM327 Bluetooth pairing"
-if [ "$USE_SYNTHETIC" = "TRUE" ]; then
-  echo "   -> SKIP: Synthetic-Modus aktiv — kein OBD-Adapter nötig (Test-Daten)."
-  echo "      Nach der Umstellung auf echtes OBD (USE_SYNTHETIC=FALSE) einmalig ausführen:"
-  echo "        bluetoothctl: power on / scan on / pair <MAC> / trust <MAC>"
-  echo "        sudo rfcomm bind 0 <MAC> 1   (+ 'rfcomm bind 0 <MAC> 1' in /etc/rc.local)"
-else
-  echo "   -> OBD-Adapter jetzt an der Zündungsleiste koppeln (einmalig, interaktiv):"
-  echo "        bluetoothctl: power on / scan on / pair <MAC> / trust <MAC>"
-  echo "        sudo rfcomm bind 0 <MAC> 1   (+ 'rfcomm bind 0 <MAC> 1' in /etc/rc.local)"
-fi
-
-echo "[6/7] gpsd"
-if [ "$USE_SYNTHETIC" = "TRUE" ]; then
-  echo "   -> SKIP: Synthetic-Modus — GPS wird simuliert, kein HAT vorhanden."
-else
-  sudo sed -i 's/^DEVICES=.*/DEVICES="\/dev\/serial0"/' /etc/default/gpsd
-  sudo sed -i 's/^GPSD_OPTIONS=.*/GPSD_OPTIONS="-n"/' /etc/default/gpsd
-  sudo grep -q '^enable_uart=1' /boot/firmware/config.txt 2>/dev/null || \
-    echo 'enable_uart=1' | sudo tee -a /boot/firmware/config.txt
-  sudo systemctl enable --now gpsd
-  echo "   -> gpsd auf /dev/serial0 aktiv (UART freigegeben)."
-fi
-
-echo "[7/7] Install software"
-sudo mkdir -p /opt/vw-t6-twin /var/lib/twin
-sudo cp collector.py synthetic_obd.py power_watch.py sync.py /opt/vw-t6-twin/
-sudo chown -R root:root /opt/vw-t6-twin
-sudo cp systemd/collector.service systemd/synthetic.service systemd/power_watch.service \
-        systemd/sync.service systemd/sync.timer /etc/systemd/system/
+# Systemd units
+sudo cp systemd/collector.service systemd/sync.service systemd/sync.timer \
+      systemd/ignition_watch.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now power_watch.service sync.timer
-if [ "$USE_SYNTHETIC" = "TRUE" ]; then
-  echo "   -> USE_SYNTHETIC=TRUE: starte SYNTHETIC-Generator (TEST-Daten, kein OBD-Adapter nötig)."
-  echo "      Später nach ELM327-Setup auf echtes OBD umschalten:"
-  echo "        sudo systemctl disable --now synthetic && sudo systemctl enable --now collector"
-  sudo systemctl enable --now synthetic
-else
-  echo "   -> USE_SYNTHETIC=FALSE: starte echten collector.py (OBD via Bluetooth)."
-  sudo systemctl enable --now collector
-fi
 
-echo "=============================================="
-echo " Done. Status:"
-if is_placeholder "$HOME_WIFI_SSID"; then echo "   [!] Wi-Fi: noch Platzhalter — kein Upstream" ; else echo "   [OK] Wi-Fi-Profile gesetzt" ; fi
-if is_placeholder "$TAILSCALE_AUTH_KEY"; then echo "   [!] Tailscale: Auth-Key fehlt — kein Sync zum NUC" ; else echo "   [OK] Tailscale verbunden" ; fi
-echo "   Datenquelle: $([ "$USE_SYNTHETIC" = "TRUE" ] && echo 'SYNTHETIC (Test)' || echo 'echt (collector)')"
-echo "=============================================="
-echo "Checks: systemctl status $( [ "$USE_SYNTHETIC" = "TRUE" ] && echo synthetic || echo collector ) ; journalctl -u sync -f"
-echo "Netzwerk: nmcli -t -f ACTIVE,NAME connection ; tailscale status"
-echo "Umschalten Test->Echt (nach ELM327): sudo systemctl disable --now synthetic && sudo systemctl enable --now collector"
+# Enable collector + sync timer. ignition_watch.service is installed but
+# intentionally NOT enabled (no test jumper yet).
+sudo systemctl enable --now collector.service
+sudo systemctl enable --now sync.timer
+
+# Dedicated SSH key for syncing to the twin server (private key stays on the Pi)
+KEY_FILE="/root/.ssh/twin-sync"
+sudo mkdir -p /root/.ssh
+sudo chmod 700 /root/.ssh
+if [ ! -f "$KEY_FILE" ]; then
+  ssh-keygen -t ed25519 -f "$KEY_FILE" -N "" -C "t6-pi-sync"
+  echo "   -> Generated dedicated sync key: $KEY_FILE"
+  echo "   -> PUBLIC KEY (install on twin server for user 'twin' in Part B):"
+  sudo cat "${KEY_FILE}.pub"
+else
+  echo "   -> Sync key already present: $KEY_FILE"
+fi
+sudo chmod 600 "$KEY_FILE"
+sudo chmod 644 "${KEY_FILE}.pub"
+
+echo
+echo "=== Install done ==="
+echo "Services: systemctl status collector.service sync.timer ignition_watch.service"
+echo "Logs:     journalctl -u collector.service -f  |  journalctl -u sync.service -f"
+echo "Config:   /etc/default/vw-t6-twin (edit TWIN_OBD_SOURCE to switch synthetic->elm327)"
+echo "DB:       $TWIN_DB"
+echo "Sync:     systemctl start sync.service   (manual test)"
+echo "WARNING: ignition_watch.service is installed but NOT enabled."
+echo "         Do not enable until you have a test jumper on GPIO3/pin 5."

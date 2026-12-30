@@ -70,18 +70,10 @@
       name: 'Raspberry Pi 3B+ (Alt: Zero 2 W/WH)', type: 'Onboard-Rechner',
       status: 'planned', source: 'bom',
       description: 'Hauptrechner der Fahrzeugseite (BOM #1, Spec 5 V/2,5 A, ~1,3 W idle). Läuft hier: collector.py (Erfassung), sync.py (Übertragung), power_watch.py (Versorgungswächter). 3B+ gewählt wegen Verfügbarkeit; Zero 2 W/WH wäre softwareseitig identisch (gleiche 40-Pin-HAT-Pins). Gerät ist noch nicht eingebaut.',
-      interfaces: ['USB (OBD-Adapter, Upgrade-Pfad)', 'UART (GPS HAT)', 'I2C (ADS1115)', 'WiFi 2,4/5 GHz (sync)'],
+      interfaces: ['USB (OBD-Adapter, Upgrade-Pfad)', 'I2C (ADS1115)', 'WiFi 2,4/5 GHz (sync)'],
       protocols: ['UART', 'I2C', 'SSH/rsync über Tailscale', 'WiFi', 'Bluetooth (SPP)'],
-      inputs: 'OBD-Zeilen (BT), GPS-NMEA (UART), Batteriespannung (I2C/ADC)',
+      inputs: 'OBD-Zeilen (BT), Batteriespannung (I2C/ADC)',
       outputs: 'SQLite-DB (samples) → rsync an twin-server'
-    },
-    gpsHat: {
-      name: 'GPS HAT (u-blox, z. B. Waveshare L76X)', type: 'Positionsgeber',
-      status: 'planned', source: 'bom',
-      description: 'GPS-Modul per UART an den Pi (BOM #3, Antenne an der Frontscheibe). collector.py liest nur, während sich das Fahrzeug bewegt (SPEED > 1 km/h), Intervall 10 s — via gpsd.',
-      interfaces: ['UART (Pi)', 'GPS-Antenne'],
-      protocols: ['NMEA (via gpsd)'],
-      inputs: 'GPS-Signale', outputs: 'Positionsdaten (lat/lon/alt/speed) an collector.py'
     },
     powerRail: {
       name: 'Bordversorgung (Zweitbatterie → DC/DC 12 V→5 V)', type: 'Stromversorgung',
@@ -103,11 +95,11 @@
     collector: {
       name: 'collector.py (Datenerfassung)', type: 'Software (Pi)',
       status: 'implemented', source: 'repo: pi/collector.py',
-      description: 'Zwei Worker: OBD-Lesezyklus alle 15 s (RPM, Speed, Kühlmittel, Batterie, Kraftstoff) und Diagnose-Auslese alle 60 s (MIL + DTCs). GPS-Worker alle 10 s, nur bei Bewegung. Schreibt in die lokale SQLite-DB (WAL). Code implementiert; läuft nicht (Pi nicht eingebaut).',
-      interfaces: ['Bluetooth (OBD-Adapter)', 'gpsd (D-Bus/Uncified API)', 'SQLite'],
-      protocols: ['JSON (OBD)', 'NMEA', 'SQLite WAL'],
-      inputs: 'OBD-Antworten, GPS-Pakete',
-      outputs: 'samples-Tabelle (ts, source, rpm, speed_kmh, coolant_c, battery_v, fuel_pct, lat, lon, alt) + diagnostics'
+      description: 'Zwei Worker: OBD-Lesezyklus alle 15 s (RPM, Speed, Kühlmittel, Batterie, Kraftstoff) und Diagnose-Auslese alle 60 s (MIL + DTCs). Schreibt in die lokale SQLite-DB (WAL). Code implementiert; läuft nicht (Pi nicht eingebaut).',
+      interfaces: ['Bluetooth (OBD-Adapter)', 'SQLite'],
+      protocols: ['JSON (OBD)', 'SQLite WAL'],
+      inputs: 'OBD-Antworten',
+      outputs: 'samples-Tabelle (ts, source, rpm, speed_kmh, coolant_c, battery_v, fuel_pct) + diagnostics'
     },
     sync: {
       name: 'sync.py (DB-Sync)', type: 'Software (Pi)',
@@ -211,7 +203,6 @@
     { id: 'vehicle',      x: 40,  y: 46,  w: 210, h: 118, zone: 'vehicle',  title: 'VW T6' },
     { id: 'obdAdapter',   x: 330, y: 60,  w: 200, h: 64,  zone: 'vehicle',  title: 'OBD-II-Adapter' },
     { id: 'powerRail',    x: 330, y: 156, w: 200, h: 64,  zone: 'vehicle',  title: 'Bordversorgung' },
-    { id: 'gpsHat',       x: 610, y: 46,  w: 180, h: 54,  zone: 'vehicle',  title: 'GPS HAT' },
     { id: 'ads1115',      x: 610, y: 120, w: 180, h: 54,  zone: 'vehicle',  title: 'ADS1115 + Teiler' },
     { id: 'pi',           x: 610, y: 196, w: 340, h: 76,  zone: 'vehicle',  title: 'Raspberry Pi 3B+' },
     // Twin-Server
@@ -497,7 +488,7 @@
           html('h3', { class: 'sys-h3', text: 'Wichtige Hinweise' }),
           html('ul', { class: 'sys-notes' },
             html('li', { text: 'Aktuelle Telemetrie stammt aus einem SYNTHETISCHEN Generator (telemetry-synthetic.db), nicht aus dem Fahrzeug.' }),
-            html('li', { text: 'Fahrzeugseite (Pi, OBD-Adapter, GPS, Strom) ist BOM-Planung — noch nicht verbaut.' }),
+            html('li', { text: 'Fahrzeugseite (Pi, OBD-Adapter, Strom) ist BOM-Planung — noch nicht verbaut.' }),
             html('li', { text: 'Anomalie-Service: Code vollständig im Repo, Deployment auf dem twin-server ausstehend.' }),
             html('li', { text: 'Kein Live-Stream: latest.json wird alle 5 min exportiert.' })
           )
@@ -551,15 +542,6 @@
     { name: 'GitHub Pages (CDN)', status: 'verified', detail: 'Statisches JSON, 5-Minuten-Takt' },
     { name: 'Dashboard (Chart.js)', status: 'implemented', detail: 'Reiter Telemetrie/Diagnose' }
   ];
-  const FLOW_GPS = [
-    { name: 'GPS HAT (u-blox)', status: 'planned', detail: 'Antenne an der Frontscheibe · BOM, noch nicht verbaut' },
-    { name: 'UART → gpsd (Pi)', status: 'implemented', detail: 'NMEA-Empfang · gpsd-py3' },
-    { name: 'collector.py GPS-Worker (10 s)', status: 'implemented', detail: 'Nur bei Bewegung (speed > 1 km/h) · lat/lon/alt/speed' },
-    { name: 'SQLite samples (source=gps)', status: 'implemented', detail: 'Gleiche Tabelle wie OBD, eigener source-Wert' },
-    { name: 'sync → ingest → Master-DB', status: 'verified', detail: 'Gleiche Kette wie OBD-Daten (ab rsync)' },
-    { name: 'twin-export', status: 'verified', detail: 'gps_last_24h + last_position in latest.json' },
-    { name: 'Dashboard (Leaflet/OSM)', status: 'implemented', detail: 'Karte + 24-h-Track (Reiter Telemetrie)' }
-  ];
 
   function buildFlow(container) {
     const chain = (title, note, steps) => html('div', { class: 'sys-flowcol' },
@@ -574,8 +556,7 @@
     container.replaceChildren(
       html('p', { class: 'muted', text: 'Verarbeitungskette von der Quelle bis zur Visualisierung. Farben: grün = aktiv/verifiziert, orange = geplant (BOM), grau-grün = Code implementiert (Gerät nicht verbaut). Alle Formate stammen aus dem Repository-Code — nichts Erfundenes.' }),
       html('div', { class: 'sys-flowgrid' },
-        chain('Kette A · OBD-Diagnosedaten', 'Einzeldaten: RPM, Speed, Kühlmittel, Batterie, Kraftstoff · dazu DTCs/MIL alle 60 s.', FLOW_OBD),
-        chain('Kette B · Positionsdaten (GPS)', 'Zweite, parallele Quelle über das gleiche Sync-/Export-Backend.', FLOW_GPS)
+        chain('Kette A · OBD-Diagnosedaten', 'Einzeldaten: RPM, Speed, Kühlmittel, Batterie, Kraftstoff · dazu DTCs/MIL alle 60 s.', FLOW_OBD)
       )
     );
   }
