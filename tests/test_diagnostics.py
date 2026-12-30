@@ -1,6 +1,7 @@
 import json
 import shutil
 import sqlite3
+import subprocess
 import threading
 import unittest
 import uuid
@@ -261,6 +262,43 @@ class DiagnosticsTests(unittest.TestCase):
         result = self.snapshot(ts=0, codes=[])
         self.assertEqual(result["status"], "error")
         self.assertIsNone(result["checked_at"])
+
+    # --- collector clock sync tests ---
+
+    def test_wait_for_clock_sync_syncs_at_once(self):
+        """chronyc waitsync succeeds on first call."""
+        mock_run = Mock()
+        mock_run.return_value.returncode = 0
+        with patch.object(collector.shutil, "which", return_value="/usr/bin/chronyc"), \
+             patch.object(collector.subprocess, "run", mock_run), \
+             patch.object(collector.time, "sleep"):
+            result = collector.wait_for_clock_sync(retry_s=0.01, log_every_s=60)
+        self.assertTrue(result)
+        mock_run.assert_called_once_with(["chronyc", "waitsync", "1"],
+                                         capture_output=True, timeout=30)
+
+    def test_wait_for_clock_sync_retries_after_timeout(self):
+        """chronyc times out once, then succeeds."""
+        mock_run = Mock()
+        mock_run.return_value.returncode = 0
+        mock_run.side_effect = [subprocess.TimeoutExpired("chronyc", 30),
+                                mock_run.return_value]
+        with patch.object(collector.shutil, "which", return_value="/usr/bin/chronyc"), \
+             patch.object(collector.subprocess, "run", mock_run), \
+             patch.object(collector.time, "sleep"):
+            result = collector.wait_for_clock_sync(retry_s=0.01, log_every_s=60)
+        self.assertTrue(result)
+        self.assertEqual(mock_run.call_count, 2)
+
+    def test_wait_for_clock_sync_chronyc_missing(self):
+        """chronyc not installed -> returns False without calling subprocess."""
+        mock_run = Mock()
+        with patch.object(collector.shutil, "which", return_value=None), \
+             patch.object(collector.subprocess, "run", mock_run), \
+             patch.object(collector.time, "sleep"):
+            result = collector.wait_for_clock_sync(retry_s=0.01, log_every_s=60)
+        self.assertFalse(result)
+        mock_run.assert_not_called()
 
     # --- export_json tests (use SQLite directly) ---
 

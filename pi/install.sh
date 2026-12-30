@@ -68,9 +68,10 @@ echo "[5/8] chrony GPS time source via SHM"
 sudo mkdir -p /etc/chrony/conf.d
 sudo tee /etc/chrony/conf.d/gps.conf >/dev/null <<'EOF'
 refclock SHM 0 refid GPS poll 4 precision 1e-1 offset 0.1 delay 0.2
-makestep 1 -1
 EOF
-sudo systemctl enable --now chrony
+sudo sed -i 's/^makestep .*/makestep 1 -1/' /etc/chrony/chrony.conf
+sudo systemctl enable chrony
+sudo systemctl restart gpsd chrony
 echo "   -> chrony enabled with GPS refclock; internet NTP servers unchanged"
 
 echo "[6/8] journald persistent logs (SD card wear reduction, replaces log2ram)"
@@ -114,6 +115,7 @@ sudo systemctl daemon-reload
 # intentionally NOT enabled (no test jumper yet).
 sudo systemctl enable --now collector.service
 sudo systemctl enable --now sync.timer
+sudo systemctl restart collector.service
 
 # Dedicated SSH key for syncing to the twin server (private key stays on the Pi)
 KEY_FILE="/root/.ssh/twin-sync"
