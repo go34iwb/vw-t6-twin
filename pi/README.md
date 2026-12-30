@@ -59,8 +59,8 @@ All settings live in `/etc/default/vw-t6-twin` (installed from
 `pi/config/vw-t6-twin`). Edit it, then restart the affected service:
 
 ```bash
-sudo systemctl restart vw-t6-collector.service   # after OBD/GPS changes
-sudo systemctl restart vw-t6-sync.timer          # after sync changes
+sudo systemctl restart collector.service   # after OBD/GPS changes
+sudo systemctl restart sync.timer          # after sync changes
 ```
 
 Key settings:
@@ -77,10 +77,10 @@ Key settings:
 
 | Service | Enabled? | Purpose |
 |---|---|---|
-| `vw-t6-collector.service` | yes | Merges real GPS (gpsd) + switchable OBD into SQLite DB |
-| `vw-t6-sync.timer` | yes | Triggers `vw-t6-sync.service` every 1 min |
-| `vw-t6-sync.service` | — | Pushes `telemetry.db` to the twin server (oneshot) |
-| `vw-t6-ignition_watch.service` | **no** | Ignition watchdog — install only, enable after testing |
+| `collector.service` | yes | Merges real GPS (gpsd) + switchable OBD into SQLite DB |
+| `sync.timer` | yes | Triggers `sync.service` every 1 min |
+| `sync.service` | — | Pushes `telemetry.db` to the twin server (oneshot) |
+| `ignition_watch.service` | **no** | Ignition watchdog — install only, enable after testing |
 
 The collector service unit name on disk is `collector.service`; systemd exposes
 it as `vw-t6-collector.service` only if renamed — here it stays

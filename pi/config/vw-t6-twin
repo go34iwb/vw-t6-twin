@@ -30,3 +30,4 @@ TWIN_SSH_KEY="/root/.ssh/twin-sync"
 # --- Ignition watchdog (GPIO3 / physical pin 5; LOW = ignition on) -----
 TWIN_IGN_DELAY="60"
 TWIN_IGN_DRYRUN="0"
+TWIN_IGN_POLL_INTERVAL="2"

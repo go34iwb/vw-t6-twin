@@ -25,7 +25,7 @@ echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
 sudo apt-get install -y \
     python3 python3-venv git rsync gpsd gpsd-clients \
-    log2ram sqlite3
+    log2ram sqlite3 python3-rpi.gpio
 
 echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
 if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
@@ -76,8 +76,15 @@ sudo cp collector.py sync.py ignition_watch.py "$OPT_DIR/"
 sudo chown -R root:root "$OPT_DIR"
 sudo chmod +x "$OPT_DIR"/*.py
 
-# Config file
-sudo install -m 0644 config/vw-t6-twin /etc/default/vw-t6-twin
+# Config file — only install on first run; never overwrite an existing config.
+CONFIG_DEST="/etc/default/vw-t6-twin"
+if [ -f "$CONFIG_DEST" ]; then
+  sudo install -m 0644 config/vw-t6-twin "${CONFIG_DEST}.new"
+  echo "   -> Existing config kept; new template written to ${CONFIG_DEST}.new"
+else
+  sudo install -m 0644 config/vw-t6-twin "$CONFIG_DEST"
+  echo "   -> Config installed: $CONFIG_DEST"
+fi
 
 # Systemd units
 sudo cp systemd/collector.service systemd/sync.service systemd/sync.timer \

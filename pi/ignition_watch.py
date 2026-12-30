@@ -35,10 +35,11 @@ except ImportError:
 GPIO_PIN = int(os.environ.get("TWIN_IGN_GPIO", "3"))  # BCM 3 = physical pin 5
 IGN_DELAY = float(os.environ.get("TWIN_IGN_DELAY", "60"))
 IGN_DRYRUN = os.environ.get("TWIN_IGN_DRYRUN", "0") == "1"
-COLLECTOR_SERVICE = os.environ.get("TWIN_COLLECTOR_SERVICE", "vw-t6-collector.service")
-SYNC_SERVICE = os.environ.get("TWIN_SYNC_SERVICE", "vw-t6-sync.service")
+COLLECTOR_SERVICE = os.environ.get("TWIN_COLLECTOR_SERVICE", "collector.service")
+SYNC_SERVICE = os.environ.get("TWIN_SYNC_SERVICE", "sync.service")
 SYNC_TIMEOUT = float(os.environ.get("TWIN_SYNC_TIMEOUT", "30"))
 DB_PATH = os.environ.get("TWIN_DB", "/var/lib/twin/telemetry.db")
+POLL_INTERVAL_S = float(os.environ.get("TWIN_IGN_POLL_INTERVAL", "2"))
 
 logging.basicConfig(
     level=logging.INFO,
@@ -47,19 +48,22 @@ logging.basicConfig(
 log = logging.getLogger("ignition_watch")
 
 _state = {"timer": None, "high_since": None, "shutting_down": False}
+_lock = threading.Lock()
 
 
 def _cancel_timer():
-    t = _state["timer"]
-    if t is not None:
-        t.cancel()
-        _state["timer"] = None
+    with _lock:
+        t = _state["timer"]
+        if t is not None:
+            t.cancel()
+            _state["timer"] = None
 
 
 def _run_shutdown():
-    if _state["shutting_down"]:
-        return
-    _state["shutting_down"] = True
+    with _lock:
+        if _state["shutting_down"]:
+            return
+        _state["shutting_down"] = True
     log.warning("Ignition off for %.0fs — initiating clean shutdown", IGN_DELAY)
 
     # 1. stop collector
@@ -90,25 +94,63 @@ def _run_shutdown():
         subprocess.run(["/usr/bin/systemctl", "poweroff"], capture_output=True)
 
 
+def _start_shutdown_timer():
+    """Start (or restart) the shutdown timer if ignition is off."""
+    with _lock:
+        if _state["high_since"] is not None:
+            return  # already timing a shutdown
+        _state["high_since"] = time.time()
+    log.info("Ignition off (GPIO3 HIGH). Shutdown in %.0fs unless ignition returns.",
+             IGN_DELAY)
+    t = threading.Timer(IGN_DELAY, _run_shutdown)
+    with _lock:
+        _state["timer"] = t
+    t.start()
+
+
 def _on_edge(channel):
     """Called on both rising and falling edges of GPIO3."""
     if GPIO is None:
         return
     level = GPIO.input(GPIO_PIN)  # HIGH = ignition off, LOW = ignition on
     if level:  # rising edge -> ignition went off
-        if _state["high_since"] is not None:
-            return  # already timing a shutdown
-        _state["high_since"] = time.time()
-        log.info("Ignition off (GPIO3 HIGH). Shutdown in %.0fs unless ignition returns.",
-                 IGN_DELAY)
-        t = threading.Timer(IGN_DELAY, _run_shutdown)
-        _state["timer"] = t
-        t.start()
+        _start_shutdown_timer()
     else:  # falling edge -> ignition back on
         _cancel_timer()
-        _state["high_since"] = None
-        _state["shutting_down"] = False
+        with _lock:
+            _state["high_since"] = None
+            _state["shutting_down"] = False
         log.info("Ignition back on (GPIO3 LOW). Shutdown cancelled.")
+
+
+def _poll_once():
+    """Single poll iteration: fallback in case an edge is missed."""
+    if GPIO is None:
+        return
+    level = GPIO.input(GPIO_PIN)
+    with _lock:
+        high_since = _state["high_since"]
+        shutting_down = _state["shutting_down"]
+    if level:  # HIGH = ignition off
+        if high_since is None and not shutting_down:
+            _start_shutdown_timer()
+    else:  # LOW = ignition on
+        if high_since is not None:
+            _cancel_timer()
+            with _lock:
+                _state["high_since"] = None
+                _state["shutting_down"] = False
+            log.info("Ignition back on (GPIO3 LOW, poll). Shutdown cancelled.")
+
+
+def _poll_loop():
+    """Fallback: poll the pin periodically in case an edge is missed."""
+    while True:
+        try:
+            _poll_once()
+        except Exception as e:
+            log.warning("GPIO poll failed: %s", e)
+        time.sleep(POLL_INTERVAL_S)
 
 
 def main():
@@ -124,7 +166,11 @@ def main():
     log.info("Ignition watch started on GPIO%d (pin 5), delay %.0fs, dryrun=%s",
              GPIO_PIN, IGN_DELAY, IGN_DRYRUN)
     if level:
-        log.warning("GPIO3 currently HIGH (ignition off) — timer starts now")
+        _start_shutdown_timer()  # already HIGH at startup: arm the timer
+
+    # Start the poll fallback thread
+    poll_thread = threading.Thread(target=_poll_loop, daemon=True)
+    poll_thread.start()
 
     try:
         while True:
