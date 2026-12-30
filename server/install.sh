@@ -13,7 +13,7 @@ echo "=== VW T6 Digital Twin — twin-server install ==="
 echo "[1/6] Packages (apt)"
 sudo apt-get update
 sudo apt-get install -y \
-    postgresql python3 rsync sqlite3 git openssh-server curl
+    postgresql python3 python3-psycopg2 rsync sqlite3 git openssh-server curl
 
 echo "[2/6] PostgreSQL configuration"
 PG_CONF_DIR="/etc/postgresql/15/main/conf.d"
@@ -46,17 +46,19 @@ sudo mkdir -p /var/lib/twin/incoming /var/lib/twin
 sudo chown -R twin:twin /var/lib/twin
 echo "   -> /var/lib/twin and /var/lib/twin/incoming owned by twin:twin"
 
-echo "[6/6] Install twin-ingest.py, systemd units, timers"
+echo "[6/6] Apply schema"
+sudo -u twin psql -d twin -f /opt/vw-t6-twin/server/schema.sql
+echo "   -> schema applied"
+
+echo "[7/6] Install twin-ingest.py, systemd units, timers"
 sudo install -m 0755 ingest.py /usr/local/bin/twin-ingest.py
 sudo install -m 0755 export_json.py /usr/local/bin/twin-export.py
 sudo cp systemd/twin-ingest.service systemd/twin-ingest.timer \
       systemd/twin-export.service systemd/twin-export.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-# twin-export.timer is installed but NOT enabled: publishing to GitHub Pages
-# is a manual decision and must be triggered by the operator.
-sudo systemctl enable --now twin-ingest.timer
-echo "   -> twin-ingest.timer enabled; twin-export.timer installed but NOT enabled"
-echo "   -> Publishing to GitHub Pages is manual: enable twin-export.timer when ready"
+# twin-ingest.timer NOT enabled yet: operator enables after verifying schema
+# twin-export.timer installed but NOT enabled: publishing is manual
+echo "   -> twin-ingest.timer and twin-export.timer installed but NOT enabled"
 
 echo
 echo "=== Install done ==="

@@ -13,25 +13,17 @@ Pi (collector) → rsync-ssh → /var/lib/twin/incoming/telemetry.db
 ```
 
 One pipeline only. All OBD and GPS data flows through the same path; the
-`source` column separates `gps`, `synthetic`, and later `obd2`.
+`source` column separates `gps`, `synthetic`, and `obd`.
+
+Schema is defined in `server/schema.sql` and applied by `server/install.sh`.
 
 ## Database
 
 - Server: PostgreSQL 15 on Debian 12 (bookworm)
 - Role: `twin` (local peer auth, no password, no network access)
 - Database: `twin` (UTF-8, `C.UTF-8` locale, `template0` template)
-- Schema: single `telemetry` table owned by `twin`
-
-```sql
-CREATE TABLE IF NOT EXISTS telemetry (
-  ts INTEGER NOT NULL,
-  source TEXT NOT NULL,
-  rpm REAL, speed_kmh REAL, coolant_c REAL,
-  battery_v REAL, fuel_pct REAL,
-  lat REAL, lon REAL, alt_m REAL,
-  PRIMARY KEY (ts, source)
-);
-```
+- Schema: `server/schema.sql` — tables `telemetry`, `diagnostics`,
+  `ingest_state`
 
 ### The `source` column
 
@@ -39,32 +31,59 @@ CREATE TABLE IF NOT EXISTS telemetry (
 |---|---|---|
 | `gps` | Real GPS positions from the G-Mouse via gpsd | Pi collector |
 | `synthetic` | Simulated OBD values (test data) | Pi collector |
-| `obd2` | Real OBD-II values via ELM327 (future) | Pi collector |
+| `obd` | Real OBD-II values via ELM327 (future) | Pi collector |
 
-The `source` column is part of the primary key `(ts, source)`, so each source
+The `source` column is part of the primary key `(source, ts)`, so each source
 writes its own row per timestamp without clobbering others.
 
 GPS rows may have `lat`/`lon`/`alt_m` populated; `rpm`/`speed_kmh`/etc. are NULL.
 OBD rows have `rpm`/`speed_kmh`/etc. populated; `lat`/`lon`/`alt_m` are NULL.
 A row can carry both if the collector merges them.
 
+## Roles
+
+- `twin` — owns the database and tables, reads/writes telemetry
+- `grafana_ro` — SELECT-only role on `telemetry` and `diagnostics` for
+  dashboard queries; no INSERT/UPDATE/DELETE privileges
+
+## Retention
+
+- Raw telemetry rows: kept 90 days
+- After 90 days: downsampled to 1-minute averages (min/max/avg per metric)
+- Raw rows older than 90 days: purged
+
+Retention is applied by a nightly maintenance job (not yet implemented).
+
+## Backup and restore
+
+- Daily `pg_dump` of the `twin` database to `/var/lib/twin/backups/`
+- Restore: `dropdb --if-exists twin`, `createdb -O twin -T template0
+  -E UTF8 --locale=C.UTF-8 twin`, then `psql -d twin -f backup.sql`
+
 ## Services
 
 | Service | User | Type | Enabled? | Purpose |
 |---|---|---|---|---|
 | `twin-ingest.service` | `twin` | oneshot | via timer | Merges incoming Pi SQLite DB into PostgreSQL |
-| `twin-ingest.timer` | — | timer | **yes** | Runs ingest every 5 minutes |
+| `twin-ingest.timer` | — | timer | **no** | Installed; enabled manually after schema verify |
 | `twin-export.service` | `twin` | oneshot | via timer | Exports to `data/latest.json`, pushes to gh-pages |
 | `twin-export.timer` | — | timer | **no** | Installed; enabled manually by operator |
 
-`twin-export.timer` is installed but **not enabled**. Publishing to GitHub
-Pages is a manual decision.
+Both timers are installed but **not enabled** by `install.sh`. The operator
+enables them after verifying the schema and data flow.
+
+`twin-export.service` additionally requires `/etc/twin-publish-enabled` to
+exist (`ConditionPathExists`), providing a second gate before publishing to
+GitHub Pages.
 
 ## Ingest (`twin-ingest.py`)
 
 Reads `*.db` files from `/var/lib/twin/incoming/` (SQLite, read-only via
 URI), merges rows into the PostgreSQL `telemetry` table with
-`ON CONFLICT (ts, source) DO UPDATE`. Idempotent: re-running is safe.
+`ON CONFLICT (source, ts) DO UPDATE`. Uses `ingest_state` to track
+`last_rowid` per file so only new rows are read. If a file's max rowid
+drops below `last_rowid`, the Pi DB was recreated and ingest restarts from
+rowid 0 for that file. All writes happen in a single transaction.
 
 Environment:
 - `TWIN_MASTER_DB` — PostgreSQL connection string (default: `dbname=twin`)
@@ -88,7 +107,7 @@ Pi collector ──────────────────────�
                                   │
                                   │ twin-ingest (5 min, User=twin)
                                   ▼
-                    PostgreSQL: twin.telemetry (ts, source, ...)
+                    PostgreSQL: twin.telemetry (source, ts, ...)
                                   │
                                   │ twin-export (5 min, User=twin, MANUAL)
                                   ▼
@@ -121,4 +140,5 @@ from `data/latest.json`.
 
 - PostgreSQL: local peer authentication, no password, no network access.
 - Role `twin` and database `twin` owned by system user `twin`.
+- `grafana_ro` has SELECT-only access; no INSERT/UPDATE/DELETE.
 - No secrets, private keys, or credentials in this repository.
