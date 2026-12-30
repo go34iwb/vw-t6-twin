@@ -23,9 +23,8 @@ echo "=== VW T6 Digital Twin — Pi 2 install ==="
 
 echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
-sudo apt-get install -y \
-    python3 python3-venv git rsync gpsd gpsd-clients \
-    sqlite3 python3-rpi.gpio
+sudo apt-get install -y --no-install-recommends \
+    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio
 
 echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
 if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
