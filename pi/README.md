@@ -182,3 +182,25 @@ journald logging capped at 50 M, installed by `install.sh`:
 `systemd-journald` is restarted after the drop-in is written. The drop-in is
 idempotent: rerunning `install.sh` rewrites the same file and restarts the
 service, which is safe.
+
+## Clock synchronisation (chrony + GPS)
+
+`chrony` keeps the system clock in sync. It uses the system's default internet
+NTP servers plus the GPS receiver as an additional time source via shared
+memory (`/dev/shm`) — `refclock SHM 0`, configured in
+`/etc/chrony/conf.d/gps.conf`. The GPS provides a stable NMEA time reference;
+chrony combines it with internet servers and selects the best source
+automatically.
+
+`collector.py` waits for chrony to report a synchronised clock
+(`chronyc waitsync 1`) before starting the OBD/GPS workers, so no telemetry
+rows are written with an unsynchronised timestamp.
+
+Check synchronisation:
+
+```bash
+chronyc sources        # GPS should be listed with Reach > 0
+chronyc tracking       # shows "Leap status: Normal" when synced
+```
+
+

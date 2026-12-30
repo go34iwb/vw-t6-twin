@@ -23,6 +23,8 @@ import logging
 import threading
 import random
 import math
+import subprocess
+import shutil
 
 try:
     import obd  # python-OBD
@@ -391,11 +393,32 @@ def run_worker(worker):
     finally:
         conn.close()
 
+def wait_for_clock_sync(retry_s=5, log_every_s=60):
+    """Block until chrony reports a synchronised clock (GPS or internet)."""
+    if shutil.which("chronyc") is None:
+        log.warning("chronyc not installed; starting without clock check")
+        return False
+    last_log = None
+    while True:
+        try:
+            result = subprocess.run(["chronyc", "waitsync", "1"],
+                                    capture_output=True, timeout=30)
+            if result.returncode == 0:
+                log.info("clock synchronised")
+                return True
+        except (OSError, subprocess.SubprocessError) as exc:
+            log.debug("chronyc failed: %s", exc)
+        now = time.monotonic()
+        if last_log is None or now - last_log >= log_every_s:
+            log.warning("clock not synchronised yet; storing nothing")
+            last_log = now
+        time.sleep(retry_s)
 
 def main():
     conn = open_db(DB_PATH)
     conn.close()
     log.info("DB at %s (OBD_SOURCE=%s)", DB_PATH, OBD_SOURCE)
+    wait_for_clock_sync()
     obd_fn = obd_worker if OBD_SOURCE == "elm327" else synthetic_obd_worker
     threading.Thread(target=run_worker, args=(obd_fn,), daemon=True).start()
     threading.Thread(target=run_worker, args=(gps_worker,), daemon=True).start()

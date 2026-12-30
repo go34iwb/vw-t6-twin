@@ -24,7 +24,7 @@ echo "=== VW T6 Digital Twin — Pi 2 install ==="
 echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio python3-pip
+    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio python3-pip chrony
 
 echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
 if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
@@ -64,7 +64,16 @@ sudo usermod -aG dialout gpsd 2>/dev/null || true
 sudo systemctl enable --now gpsd
 echo "   -> gpsd on $GPS_DEV, GPSD_OPTIONS='-n', USBAUTO='true'"
 
-echo "[5/6] journald persistent logs (SD card wear reduction, replaces log2ram)"
+echo "[5/8] chrony GPS time source via SHM"
+sudo mkdir -p /etc/chrony/conf.d
+sudo tee /etc/chrony/conf.d/gps.conf >/dev/null <<'EOF'
+refclock SHM 0 refid GPS poll 4 precision 1e-1 offset 0.1 delay 0.2
+makestep 1 -1
+EOF
+sudo systemctl enable --now chrony
+echo "   -> chrony enabled with GPS refclock; internet NTP servers unchanged"
+
+echo "[6/8] journald persistent logs (SD card wear reduction, replaces log2ram)"
 sudo mkdir -p /etc/systemd/journald.conf.d
 sudo tee /etc/systemd/journald.conf.d/vw-t6-twin.conf >/dev/null <<'EOF'
 [Journal]
@@ -75,12 +84,12 @@ EOF
 sudo systemctl restart systemd-journald
 echo "   -> journald: Storage=persistent, SystemMaxUse=50M, SyncIntervalSec=5m"
 
-echo "[6/6] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
+echo "[7/8] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
 echo "   -> SKIP: Tailscale (added later for road use)"
 echo "   -> SKIP: Bluetooth pairing / ELM327 (no BT hardware; synthetic OBD for now)"
 echo "   -> SKIP: adafruit-ads1x15 / power_watch.service (no ADS1115 on Pi 2)"
 
-echo "[6/6] Install software, config, services, SSH key"
+echo "[8/8] Install software, config, services, SSH key"
 sudo mkdir -p "$OPT_DIR" /var/lib/twin
 sudo cp collector.py sync.py ignition_watch.py "$OPT_DIR/"
 sudo chown -R root:root "$OPT_DIR"
