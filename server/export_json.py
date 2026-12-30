@@ -27,16 +27,14 @@ def fetch_series(conn, sources, hours):
         sources = (sources,)
     placeholders = ",".join("?" for _ in sources)
     return conn.execute(
-        "SELECT ts, rpm, speed_kmh, coolant_c, battery_v, fuel_pct, "
-        "lat, lon, alt_m FROM telemetry "
+        "SELECT ts, rpm, speed_kmh, coolant_c, battery_v, fuel_pct FROM telemetry "
         f"WHERE source IN ({placeholders}) AND ts>=? ORDER BY ts ASC",
         (*sources, since)).fetchall()
 
 
 def row_to_obj(r):
     return {"ts": r[0], "rpm": r[1], "speed_kmh": r[2], "coolant_c": r[3],
-            "battery_v": r[4], "fuel_pct": r[5],
-            "lat": r[6], "lon": r[7], "alt_m": r[8]}
+            "battery_v": r[4], "fuel_pct": r[5]}
 
 
 def diagnostic_component(code):
@@ -118,18 +116,9 @@ def main():
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "obd_last_24h": [row_to_obj(r) for r in fetch_series(conn, ("obd", "synthetic"), 24)],
-        "gps_last_24h": [row_to_obj(r) for r in fetch_series(conn, "gps", 24)],
         "obd_last_7d":  [row_to_obj(r) for r in fetch_series(conn, ("obd", "synthetic"), 7*24)],
         "diagnostics": fetch_diagnostics(conn),
     }
-    last_pos = conn.execute(
-        "SELECT ts, lat, lon, alt_m, speed_kmh FROM telemetry "
-        "WHERE source='gps' AND lat IS NOT NULL ORDER BY ts DESC LIMIT 1"
-    ).fetchone()
-    if last_pos:
-        payload["last_position"] = dict(
-            ts=last_pos[0], lat=last_pos[1], lon=last_pos[2],
-            alt_m=last_pos[3], speed_kmh=last_pos[4])
     conn.close()
 
     out = os.path.join(DATA_DIR, "latest.json")

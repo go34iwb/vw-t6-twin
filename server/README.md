@@ -1,0 +1,123 @@
+# VW T6 Digital Twin — twin-server setup
+
+Server-side component: PostgreSQL 15 master DB, `twin-ingest` (merges Pi
+telemetry into the master DB), `twin-export` (exports `data/latest.json` to
+GitHub Pages), and their systemd timers.
+
+## Proxmox LXC settings (twin-server / CT 200)
+
+| Setting | Value |
+|---|---|
+| Template | `debian-12-standard` |
+| vCPU | 1 |
+| Memory | 1024 MB (raised from 512 MB) |
+| Disk | 20 GB (raised from 8 GB) |
+| onboot | enabled |
+| Network | DHCP via `vmbr0` |
+
+These settings are applied on the Proxmox host, not inside the container. They
+are documented here for rebuild-from-scratch; the install script does not
+touch Proxmox.
+
+## Rebuild from scratch
+
+1. Create the LXC on Proxmox (run from the Proxmox shell):
+
+   ```bash
+   pct create 200 local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst \
+     --hostname twin-server --memory 1024 --cores 1 --rootfs local-lvm:20 \
+     --net0 name=eth0,bridge=vmbr0,ip=dhcp --unprivileged 1 --start 1
+   pct enter 200
+   ```
+
+2. Inside the container, fetch and run the install script:
+
+   ```bash
+   git clone --filter=blob:none --no-checkout --branch server-setup \
+       https://github.com/go34iwb/vw-t6-twin.git ~/vw-t6-twin
+   cd ~/vw-t6-twin
+   git sparse-checkout set server
+   git checkout server-setup
+   sudo ./server/install.sh
+   ```
+
+   `install.sh` is idempotent and safe to run repeatedly.
+
+## How to check that it works
+
+```bash
+# Services active?
+systemctl is-active postgresql twin-ingest.timer twin-export.timer
+
+# Ingest ran successfully?
+journalctl -u twin-ingest.service -n 10 --no-pager
+
+# Export ran successfully?
+journalctl -u twin-export.service -n 10 --no-pager
+
+# Master DB exists and is owned by twin?
+ls -ld /var/lib/twin /var/lib/twin/incoming
+sudo -u twin psql -d twin -c "\dt"
+sudo -u twin psql -d twin -c "SELECT count(*) FROM telemetry;"
+
+# Incoming directory writable by twin?
+sudo -u twin test -w /var/lib/twin/incoming && echo "incoming writable"
+```
+
+## Backup and restore
+
+### Backup
+
+```bash
+# On twin-server:
+sudo -u twin pg_dump -d twin > /var/lib/twin/twin_backup_$(date +%F).sql
+# Copy the SQL dump off the host (e.g. to the Hermes machine):
+scp twin-server:/var/lib/twin/twin_backup_*.sql /local/backup/path/
+```
+
+### Restore
+
+```bash
+# On twin-server, as root:
+sudo -u postgres dropdb --if-exists twin
+sudo -u postgres createdb -O twin twin
+sudo -u twin psql -d twin -f /var/lib/twin/twin_backup_*.sql
+```
+
+## Files installed by install.sh
+
+| File | Purpose |
+|---|---|
+| `/etc/postgresql/15/main/conf.d/twin.conf` | PostgreSQL tuning (shared_buffers, work_mem, timezone UTC, max_connections) |
+| `/usr/local/bin/twin-ingest.py` | Merges incoming Pi SQLite DB into master DB |
+| `/usr/local/bin/twin-export.py` | Exports master DB to `data/latest.json`, pushes to GitHub Pages |
+| `/etc/systemd/system/twin-ingest.service` | Ingest service (User=twin, oneshot) |
+| `/etc/systemd/system/twin-ingest.timer` | Runs ingest every 5 minutes |
+| `/etc/systemd/system/twin-export.service` | Export service (User=twin, oneshot) |
+| `/etc/systemd/system/twin-export.timer` | Runs export every 5 minutes |
+| `/var/lib/twin/` | Master DB directory (owned by twin) |
+| `/var/lib/twin/incoming/` | Incoming Pi sync directory (owned by twin) |
+
+## Data flow
+
+```
+Pi (collector) → rsync → /var/lib/twin/incoming/ (twin-server)
+                                      ↓ twin-ingest (every 5 min)
+                    /var/lib/twin/telemetry.db (master DB, PostgreSQL-backed schema)
+                                      ↓ twin-export (every 5 min)
+                              data/latest.json → gh-pages → GitHub Pages
+```
+
+## Privacy
+
+No GPS/position data is published to GitHub Pages. `twin-export.py` writes only
+OBD telemetry (rpm, speed_kmh, coolant_c, battery_v, fuel_pct) and diagnostics
+to `data/latest.json`. Real GPS coordinates (lat/lon/alt_m) are collected on the
+Pi and stored in the master DB on the twin server, but never exported to the
+public dashboard.
+
+## Security
+
+- PostgreSQL uses local peer authentication — no password, no network access.
+- Role `twin` and database `twin` are owned by the `twin` system user.
+- No secrets, private keys, or credentials are stored in this repository.

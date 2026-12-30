@@ -289,11 +289,11 @@ class DiagnosticsTests(unittest.TestCase):
             export_json.main()
         payload = json.loads((self.root / "latest.json").read_text())
         self.assertEqual(set(payload), {
-            "generated_at", "obd_last_24h", "gps_last_24h",
+            "generated_at", "obd_last_24h",
             "obd_last_7d", "diagnostics"})
         self.assertEqual(set(payload["obd_last_24h"][0]), {
             "ts", "rpm", "speed_kmh", "coolant_c", "battery_v",
-            "fuel_pct", "lat", "lon", "alt_m"})
+            "fuel_pct"})
         self.assertEqual(payload["obd_last_24h"][0]["rpm"], 850)
         self.assertEqual(payload["diagnostics"]["status"], "ok")
 

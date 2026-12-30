@@ -99,7 +99,7 @@ body.animation-paused .flow-particles,body.animation-paused .pulse-node,body.ani
 body.information-hidden .signal-bars{visibility:hidden}
 .lower-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}
 .lower-grid h2{font-size:20px}
-#map{height:320px;background:#07090c;isolation:isolate}
+
 .location-panel>.muted{padding:0 24px;margin:15px 0}
 .empty-state{display:grid;place-items:center;height:100%;margin:0;padding:25px;font:12px/1.8 var(--mono);color:var(--muted);text-align:center}
 .leaflet-container{font-family:Arial,sans-serif}
