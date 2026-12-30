@@ -100,10 +100,7 @@ body.information-hidden .signal-bars{visibility:hidden}
 .lower-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}
 .lower-grid h2{font-size:20px}
 
-.location-panel>.muted{padding:0 24px;margin:15px 0}
 .empty-state{display:grid;place-items:center;height:100%;margin:0;padding:25px;font:12px/1.8 var(--mono);color:var(--muted);text-align:center}
-.leaflet-container{font-family:Arial,sans-serif}
-.leaflet-control-attribution{color:#172126}
 .pipeline{list-style:none;padding:0 28px;margin:0}
 .pipeline li{display:flex;align-items:center;gap:15px;padding:18px 0;border-bottom:1px solid var(--line)}
 .pipeline-icon{display:grid;place-items:center;flex-shrink:0;width:36px;height:36px;border-radius:9px;border:1px solid #32534f;background:#42f5ac08;font:11px var(--mono);color:var(--green)}

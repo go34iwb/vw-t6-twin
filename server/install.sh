@@ -12,6 +12,9 @@ echo "=== VW T6 Digital Twin — twin-server install ==="
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Ensure the twin system user exists before anything uses sudo -u twin
+id twin >/dev/null 2>&1 || sudo useradd -m -s /bin/bash twin
+
 echo "[1/7] Packages (apt)"
 sudo apt-get update
 sudo apt-get install -y \
@@ -53,10 +56,10 @@ sudo -u twin psql -d twin -f "$SCRIPT_DIR/schema.sql"
 echo "   -> schema applied"
 
 echo "[7/7] Install twin-ingest.py, systemd units, timers"
-sudo install -m 0755 ingest.py /usr/local/bin/twin-ingest.py
-sudo install -m 0755 export_json.py /usr/local/bin/twin-export.py
-sudo cp systemd/twin-ingest.service systemd/twin-ingest.timer \
-      systemd/twin-export.service systemd/twin-export.timer /etc/systemd/system/
+sudo install -m 0755 "$SCRIPT_DIR/ingest.py" /usr/local/bin/twin-ingest.py
+sudo install -m 0755 "$SCRIPT_DIR/export_json.py" /usr/local/bin/twin-export.py
+sudo cp "$SCRIPT_DIR/systemd/twin-ingest.service" "$SCRIPT_DIR/systemd/twin-ingest.timer" \
+      "$SCRIPT_DIR/systemd/twin-export.service" "$SCRIPT_DIR/systemd/twin-export.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now twin-ingest.timer
 # twin-export.timer installed but NOT enabled: publishing is manual

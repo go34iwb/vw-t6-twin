@@ -170,4 +170,11 @@ Manual test checklist:
 
 - PostgreSQL uses local peer authentication — no password, no network access.
 - Role `twin` and database `twin` are owned by the `twin` system user.
+- `grafana_ro` is a read-only role: SELECT only on `telemetry` and `diagnostics`,
+  connection limit 8, no password in the repo.
+- Grafana access (already configured on the server, do not change there):
+  - `/etc/postgresql/15/main/conf.d/network.conf` with `listen_addresses = '*'`
+  - `pg_hba.conf` line: `host twin grafana_ro 192.168.68.120/32 scram-sha-256`
+  - Role `grafana_ro` has SELECT on `telemetry` and `diagnostics`, read-only,
+    connection limit 8. The password is not stored in this repository.
 - No secrets, private keys, or credentials are stored in this repository.
