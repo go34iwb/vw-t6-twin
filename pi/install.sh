@@ -24,11 +24,11 @@ echo "=== VW T6 Digital Twin — Pi 2 install ==="
 echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio
+    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio python3-pip
 
 echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
 if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
-  sudo python3 -m pip install --break-system-packages gpsd-py3 2>/dev/null || \
+  sudo python3 -m pip install --break-system-packages gpsd-py3 || \
     echo "   !! pip install gpsd-py3 failed (gpsd-py3 may arrive via apt instead)"
 fi
 

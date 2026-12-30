@@ -30,7 +30,7 @@ except ImportError:
     obd = None
 
 try:
-    from gpsd import gpsd  # gpsd-py3
+    import gpsd  # gpsd-py3
 except ImportError:
     gpsd = None
 
