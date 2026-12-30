@@ -21,18 +21,18 @@ OPT_DIR="/opt/vw-t6-twin"
 
 echo "=== VW T6 Digital Twin — Pi 2 install ==="
 
-echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
+echo "[1/8] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
     python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio python3-pip chrony
 
-echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
+echo "[2/8] Python dependencies (apt first, pip only when no apt package)"
 if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
   sudo python3 -m pip install --break-system-packages gpsd-py3 || \
     echo "   !! pip install gpsd-py3 failed (gpsd-py3 may arrive via apt instead)"
 fi
 
-echo "[3/6] Wi-Fi — skip if an active Wi-Fi connection already exists"
+echo "[3/8] Wi-Fi — skip if an active Wi-Fi connection already exists"
 ACTIVE_WIFI=$(nmcli -t -f ACTIVE,NAME connection show 2>/dev/null \
               | grep '^yes:' | head -1 | cut -d: -f2 || true)
 if [ -n "$ACTIVE_WIFI" ]; then
@@ -42,7 +42,7 @@ else
   echo "      (no credentials supplied — add a connection manually with nmcli if needed)"
 fi
 
-echo "[4/6] gpsd — USB G-Mouse via /dev/serial/by-id (fallback /dev/ttyACM0)"
+echo "[4/8] gpsd — USB G-Mouse via /dev/serial/by-id (fallback /dev/ttyACM0)"
 GPS_DEV=""
 BY_ID=$(ls -1 /dev/serial/by-id/*u-blox* 2>/dev/null | head -1 || true)
 if [ -n "$BY_ID" ]; then
