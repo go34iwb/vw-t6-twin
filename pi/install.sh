@@ -25,7 +25,7 @@ echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
 sudo apt-get install -y \
     python3 python3-venv git rsync gpsd gpsd-clients \
-    log2ram sqlite3 python3-rpi.gpio
+    sqlite3 python3-rpi.gpio
 
 echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
 if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
@@ -65,7 +65,18 @@ sudo usermod -aG dialout gpsd 2>/dev/null || true
 sudo systemctl enable --now gpsd
 echo "   -> gpsd on $GPS_DEV, GPSD_OPTIONS='-n', USBAUTO='true'"
 
-echo "[5/6] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
+echo "[5/6] journald persistent logs (SD card wear reduction, replaces log2ram)"
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/vw-t6-twin.conf >/dev/null <<'EOF'
+[Journal]
+Storage=persistent
+SystemMaxUse=50M
+SyncIntervalSec=5m
+EOF
+sudo systemctl restart systemd-journald
+echo "   -> journald: Storage=persistent, SystemMaxUse=50M, SyncIntervalSec=5m"
+
+echo "[6/6] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
 echo "   -> SKIP: Tailscale (added later for road use)"
 echo "   -> SKIP: Bluetooth pairing / ELM327 (no BT hardware; synthetic OBD for now)"
 echo "   -> SKIP: adafruit-ads1x15 / power_watch.service (no ADS1115 on Pi 2)"

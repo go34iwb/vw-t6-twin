@@ -164,3 +164,21 @@ sudo systemctl enable --now ignition_watch.service
   ORDER BY ts DESC LIMIT 10;"`
 - **Ignition:** `journalctl -u ignition_watch.service -f`, verify GPIO3 with
   `gpio read 3` or `raspi-gpio get 3`.
+
+## SD card wear reduction
+
+`log2ram` is not available in the Raspbian Bookworm repositories and was
+deliberately not installed. SD wear is instead reduced with persistent
+journald logging capped at 50 M, installed by `install.sh`:
+
+```
+/etc/systemd/journald.conf.d/vw-t6-twin.conf:
+  [Journal]
+  Storage=persistent
+  SystemMaxUse=50M
+  SyncIntervalSec=5m
+```
+
+`systemd-journald` is restarted after the drop-in is written. The drop-in is
+idempotent: rerunning `install.sh` rewrites the same file and restarts the
+service, which is safe.
