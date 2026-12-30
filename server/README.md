@@ -199,7 +199,11 @@ tables. The `grafana_ro` role (if it exists) is granted SELECT on both tables.
 
 ## Security
 
-- PostgreSQL uses local peer authentication — no password, no network access.
+- PostgreSQL listens on the network (`listen_addresses = '*'`), but only the
+  read-only role `grafana_ro` may connect, and only from 192.168.68.120
+  (`pg_hba.conf`: `host twin grafana_ro 192.168.68.120/32 scram-sha-256`).
+  Local peer authentication is used for the `twin` system user — no password,
+  no direct network access for `twin`.
 - Role `twin` and database `twin` are owned by the `twin` system user.
 - `grafana_ro` is a read-only role: SELECT only on `telemetry` and `diagnostics`,
   connection limit 8, no password in the repo.
