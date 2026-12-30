@@ -43,6 +43,16 @@ touch Proxmox.
 
    `install.sh` is idempotent and safe to run repeatedly.
 
+**Database encoding:** The LXC container has no system locale configured, so a
+plain `createdb` would produce a `SQL_ASCII` database. `install.sh` therefore
+creates the database explicitly with UTF-8 encoding and the `C.UTF-8` locale:
+
+```bash
+createdb -O twin -T template0 -E UTF8 --locale=C.UTF-8 twin
+```
+
+Restore must use the same settings to avoid encoding mismatches.
+
 ## How to check that it works
 
 ```bash
@@ -80,7 +90,7 @@ scp twin-server:/var/lib/twin/twin_backup_*.sql /local/backup/path/
 ```bash
 # On twin-server, as root:
 sudo -u postgres dropdb --if-exists twin
-sudo -u postgres createdb -O twin twin
+sudo -u postgres createdb -O twin -T template0 -E UTF8 --locale=C.UTF-8 twin
 sudo -u twin psql -d twin -f /var/lib/twin/twin_backup_*.sql
 ```
 

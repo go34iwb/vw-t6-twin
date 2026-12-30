@@ -38,7 +38,7 @@ sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='twin'" | grep 
     sudo -u postgres createuser twin
 echo "   -> role 'twin' ensured"
 sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='twin'" | grep -q 1 || \
-    sudo -u postgres createdb -O twin twin
+    sudo -u postgres createdb -O twin -T template0 -E UTF8 --locale=C.UTF-8 twin
 echo "   -> database 'twin' owned by 'twin' ensured"
 
 echo "[5/6] Twin data directory"
