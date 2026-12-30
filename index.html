@@ -8,8 +8,6 @@
   <title>VW T6 · Digital Twin</title>
   <link rel="stylesheet" href="dashboard.css">
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script defer src="garage.js"></script>
@@ -191,7 +189,6 @@
     </section>
 
     <section id="view-telemetrie" class="view-panel" role="tabpanel" aria-labelledby="tab-telemetrie" hidden>
-      <article class="panel location-panel"><div class="panel-heading"><div><p class="eyebrow">03 / UNTERWEGS</p><h2>Letzte Position</h2></div><span class="chip">GPS</span></div><div id="map"><p class="empty-state">Position wird geladen …</p></div><p class="muted" id="last-pos-meta">Noch keine Position verfügbar.</p></article>
     <section class="history" aria-labelledby="history-title"><div class="section-heading"><div><p class="eyebrow">04 / TELEMETRIE-VERLAUF</p><h2 id="history-title">Die letzten 24 Stunden.</h2></div><span class="muted" id="history-state">Warte auf Messwerte</span></div><div class="chart-grid">
       <article class="panel chart-panel"><h3><span class="legend-dot green"></span>Drehzahl <span>U/min</span></h3><div class="chart-wrap"><canvas id="c-rpm" role="img" aria-label="Drehzahl der letzten 24 Stunden"></canvas><p class="chart-empty">Keine Messwerte verfügbar.</p></div></article>
       <article class="panel chart-panel"><h3><span class="legend-dot green"></span>Geschwindigkeit <span>km/h</span></h3><div class="chart-wrap"><canvas id="c-speed" role="img" aria-label="Geschwindigkeit der letzten 24 Stunden"></canvas><p class="chart-empty">Keine Messwerte verfügbar.</p></div></article>

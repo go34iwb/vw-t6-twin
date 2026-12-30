@@ -73,40 +73,6 @@ function applyMotionPreference() {
 applyMotionPreference();
 reducedMotion.addEventListener('change', applyMotionPreference);
 
-function validPosition(position) {
-  return position && Number.isFinite(position.lat) && Number.isFinite(position.lon) &&
-    Math.abs(position.lat) <= 90 && Math.abs(position.lon) <= 180;
-}
-
-function showMap(data) {
-  const position = data.last_position;
-  const container = document.getElementById('map');
-  if (!validPosition(position)) {
-    container.innerHTML = '<p class="empty-state">Noch keine gültige GPS-Position synchronisiert.</p>';
-    return;
-  }
-  const timestamp = Number.isFinite(position.ts) ? dateTime.format(new Date(position.ts * 1000)) : 'Zeit unbekannt';
-  document.getElementById('last-pos-meta').textContent =
-    `${timestamp} · ${position.lat.toFixed(5)}, ${position.lon.toFixed(5)}`;
-  if (!window.L) {
-    container.innerHTML = '<p class="empty-state">Kartenbibliothek konnte nicht geladen werden. Koordinaten stehen unter der Karte.</p>';
-    console.error('Leaflet konnte nicht geladen werden.');
-    return;
-  }
-  container.replaceChildren();
-  const map = L.map(container).setView([position.lat, position.lon], 14);
-  const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-  }).addTo(map);
-  tiles.on('tileerror', () => {
-    document.getElementById('last-pos-meta').textContent =
-      `${timestamp} · ${position.lat.toFixed(5)}, ${position.lon.toFixed(5)} · Kartenkacheln nicht verfügbar.`;
-  });
-  L.marker([position.lat, position.lon]).addTo(map);
-  const track = (data.gps_last_24h || []).filter(validPosition).map(point => [point.lat, point.lon]);
-  if (track.length > 1) L.polyline(track, {color: '#169a70', weight: 3, opacity: .85}).addTo(map);
-}
-
 function showCharts(obd) {
   const series = [
     ['c-rpm', 'rpm', 'U/min', '#42f5ac'],
@@ -153,7 +119,6 @@ function showCharts(obd) {
 function renderTelemetry() {
   if (!telemetryData || telemetryRendered) return;
   telemetryRendered = true;
-  showMap(telemetryData);
   showCharts(telemetryData.obd_last_24h);
 }
 
@@ -242,8 +207,7 @@ async function boot() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
     data = await response.json();
     if (!data || !Array.isArray(data.obd_last_24h) ||
-        !Number.isFinite(Date.parse(data.generated_at)) ||
-        (data.gps_last_24h != null && !Array.isArray(data.gps_last_24h))) {
+        !Number.isFinite(Date.parse(data.generated_at))) {
       throw new Error('Ungültiges Telemetrieformat');
     }
   } catch (error) {
@@ -251,7 +215,6 @@ async function boot() {
     document.querySelector('.connection').classList.add('unavailable');
     document.getElementById('connection-state').textContent = 'Keine Telemetrie verfügbar';
     document.getElementById('last-update').textContent = `Wartet auf Pi-Sync · ${error.message}`;
-    document.getElementById('map').innerHTML = '<p class="empty-state">Keine Positionsdaten verfügbar. Wartet auf den ersten Datenexport.</p>';
     document.getElementById('history-state').textContent = 'Kein Datenexport verfügbar';
     showDiagnostics(null);
     window.TwinSystem?.update(null, null);
