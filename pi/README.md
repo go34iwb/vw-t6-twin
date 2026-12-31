@@ -203,4 +203,7 @@ chronyc sources        # GPS should be listed with Reach > 0
 chronyc tracking       # shows "Leap status: Normal" when synced
 ```
 
+**Warning:** Never restart or stop `gpsd` on the Pi 2 — it hangs the system or its USB Wi-Fi. Restarting `chrony` alone is safe.
+
+
 

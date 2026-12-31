@@ -71,7 +71,8 @@ refclock SHM 0 refid GPS poll 4 precision 1e-1 offset 0.1 delay 0.2
 EOF
 sudo sed -i 's/^makestep .*/makestep 1 -1/' /etc/chrony/chrony.conf
 sudo systemctl enable chrony
-sudo systemctl restart gpsd chrony
+# Do not restart gpsd here: on the Pi 2 this hangs the system or its USB Wi-Fi.
+sudo systemctl restart chrony
 echo "   -> chrony enabled with GPS refclock; internet NTP servers unchanged"
 
 echo "[6/8] journald persistent logs (SD card wear reduction, replaces log2ram)"
