@@ -300,6 +300,41 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertFalse(result)
         mock_run.assert_not_called()
 
+    # --- read_fix tests ---
+
+    def test_read_fix_mode1_returns_none(self):
+        """mode 1 (no fix) returns None, does not call altitude."""
+        pkt = Mock()
+        pkt.mode = 1
+        pkt.speed.return_value = 10.0
+        pkt.position = Mock(side_effect=AssertionError("position() must not be called"))
+        pkt.altitude = Mock(side_effect=AssertionError("altitude() must not be called"))
+        self.assertIsNone(collector.read_fix(pkt))
+
+    def test_read_fix_mode2_returns_position_no_altitude(self):
+        """mode 2 returns lat/lon with alt None, calls position() but not altitude()."""
+        pkt = Mock()
+        pkt.mode = 2
+        pkt.speed.return_value = 10.0
+        pkt.position.return_value = (48.1476, 11.5755)
+        pkt.altitude = Mock(side_effect=AssertionError("altitude() must not be called"))
+        result = collector.read_fix(pkt)
+        self.assertEqual(result, (36.0, 48.1476, 11.5755, None))
+        pkt.position.assert_called_once()
+        pkt.altitude.assert_not_called()
+
+    def test_read_fix_mode3_returns_position_with_altitude(self):
+        """mode 3 returns lat/lon with rounded altitude."""
+        pkt = Mock()
+        pkt.mode = 3
+        pkt.speed.return_value = 10.0
+        pkt.position.return_value = (48.1476, 11.5755)
+        pkt.altitude.return_value = 510.25
+        result = collector.read_fix(pkt)
+        self.assertEqual(result, (36.0, 48.1476, 11.5755, 510.2))
+        pkt.position.assert_called_once()
+        pkt.altitude.assert_called_once()
+
     # --- export_json tests (use SQLite directly) ---
 
     def test_export_main_retains_telemetry_fields_and_adds_contract(self):

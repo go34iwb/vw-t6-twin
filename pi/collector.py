@@ -348,36 +348,39 @@ def synthetic_obd_worker(conn):
 # GPS worker — always real, via gpsd
 # ---------------------------------------------------------------------------
 
+def read_fix(pkt):
+    """Return (speed_kmh, lat, lon, alt_m), or None without a GPS fix."""
+    if pkt.mode < 2:
+        return None
+    lat, lon = pkt.position()
+    alt = round(pkt.altitude(), 1) if pkt.mode >= 3 else None  # needs a 3D fix
+    return round(pkt.speed() * 3.6, 1), lat, lon, alt
+
 def gps_worker(conn):
     if gpsd is None:
         log.error("gpsd-py3 not installed; gps worker disabled")
         return
+    had_fix = None
     while True:
         try:
             gpsd.connect()
             log.info("gpsd connected")
             while True:
-                pkt = gpsd.get_current()
-                ts = int(time.time())
-                speed = getattr(pkt, "speed", lambda: 0)() or 0
-                speed_kmh = speed * 3.6
-                lat, lon, alt = None, None, None
-                try:
-                    if pkt.mode >= 2:
-                        lat, lon = pkt.position()
-                        alt = pkt.altitude() or None
-                except Exception:
-                    lat, lon, alt = None, None, None
-                conn.execute(
-                    "INSERT OR REPLACE INTO telemetry "
-                    "(ts, source, speed_kmh, lat, lon, alt_m) "
-                    "VALUES (?,?,?,?,?,?)",
-                    (ts, "gps", round(speed_kmh, 1), lat, lon,
-                     round(alt, 1) if alt is not None else None),
-                )
+                fix = read_fix(gpsd.get_current())
+                if (fix is not None) != had_fix:
+                    had_fix = fix is not None
+                    log.info("GPS fix acquired" if had_fix
+                             else "no GPS fix; storing no positions")
+                if fix is not None:
+                    conn.execute(
+                        "INSERT OR REPLACE INTO telemetry "
+                        "(ts, source, speed_kmh, lat, lon, alt_m) "
+                        "VALUES (?,?,?,?,?,?)",
+                        (int(time.time()), "gps", *fix),
+                    )
                 time.sleep(GPS_INTERVAL_S)
         except Exception as e:
-            log.exception("gps worker: %s", e)
+            log.warning("gps worker: %s: %s", type(e).__name__, e)
             time.sleep(10)
 
 
