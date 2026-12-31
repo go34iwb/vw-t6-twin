@@ -67,8 +67,11 @@ def _run_shutdown():
     log.warning("Ignition off for %.0fs — initiating clean shutdown", IGN_DELAY)
 
     # 1. stop collector
-    subprocess.run(["/usr/bin/systemctl", "stop", COLLECTOR_SERVICE],
-                   capture_output=True, timeout=15)
+    try:
+        subprocess.run(["/usr/bin/systemctl", "stop", COLLECTOR_SERVICE],
+                       capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as e:
+        log.warning("Stopping the collector did not finish: %s", e)
 
     # 2. SQLite WAL checkpoint
     try:
@@ -83,8 +86,12 @@ def _run_shutdown():
     # 3. final sync attempt (with timeout)
     if not IGN_DRYRUN:
         log.info("Running final sync (timeout %ss)…", SYNC_TIMEOUT)
-        subprocess.run(["/usr/bin/systemctl", "start", SYNC_SERVICE],
-                       capture_output=True, timeout=SYNC_TIMEOUT)
+        try:
+            subprocess.run(["/usr/bin/systemctl", "start", SYNC_SERVICE],
+                           capture_output=True, timeout=SYNC_TIMEOUT)
+        except (OSError, subprocess.SubprocessError) as e:
+            # Must never prevent the poweroff; the rows stay on the Pi.
+            log.warning("Final sync did not finish: %s", e)
 
     # 4. poweroff
     if IGN_DRYRUN:

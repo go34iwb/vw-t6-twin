@@ -61,19 +61,22 @@ echo "   -> anomaly schema applied"
 
 echo "[8/8] Install twin-ingest.py, twin-anomaly.py, systemd units, timers"
 sudo install -m 0755 "$SCRIPT_DIR/ingest.py" /usr/local/bin/twin-ingest.py
+sudo install -m 0755 "$SCRIPT_DIR/receive.py" /usr/local/bin/twin-receive.py
 sudo install -m 0755 "$SCRIPT_DIR/export_json.py" /usr/local/bin/twin-export.py
 sudo install -m 0755 "$SCRIPT_DIR/anomaly/anomaly.py" /usr/local/bin/twin-anomaly.py
 sudo cp "$SCRIPT_DIR/systemd/twin-ingest.service" "$SCRIPT_DIR/systemd/twin-ingest.timer" \
       "$SCRIPT_DIR/systemd/twin-export.service" "$SCRIPT_DIR/systemd/twin-export.timer" \
       "$SCRIPT_DIR/systemd/twin-anomaly.service" "$SCRIPT_DIR/systemd/twin-anomaly.timer" /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now twin-ingest.timer twin-anomaly.timer
+sudo systemctl enable --now twin-anomaly.timer
+# twin-ingest.timer is no longer enabled: the Pi sends rows straight to
+# twin-receive.py. It stays installed for importing a complete telemetry.db.
 # twin-export.timer installed but NOT enabled: publishing is manual
 if sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='grafana_ro'" | grep -q 1; then
   sudo -u twin psql -d twin -c "GRANT SELECT ON TABLE anomaly, anomaly_model TO grafana_ro" >/dev/null
   echo "   -> granted SELECT on anomaly, anomaly_model to grafana_ro"
 fi
-echo "   -> twin-ingest.timer and twin-anomaly.timer enabled; twin-export.timer installed but NOT enabled"
+echo "   -> twin-anomaly.timer enabled; twin-ingest.timer and twin-export.timer installed but NOT enabled"
 
 echo
 echo "=== Install done ==="

@@ -17,7 +17,7 @@ fi
 
 # Defaults
 TWIN_DB="${TWIN_DB:-/var/lib/twin/telemetry.db}"
-TWIN_REMOTE="${TWIN_REMOTE:-twin@192.168.68.118:/var/lib/twin/incoming/telemetry.db}"
+TWIN_REMOTE="${TWIN_REMOTE:-twin@100.126.182.125}"
 OPT_DIR="/opt/vw-t6-twin"
 
 echo "=== VW T6 Digital Twin — Pi 2 install ==="

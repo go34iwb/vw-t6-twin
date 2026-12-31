@@ -1,6 +1,7 @@
 # VW T6 Digital Twin — Pi configuration
 # Source this file: . /etc/default/vw-t6-twin
-# Edited by hand; install.sh is idempotent and will overwrite with the template.
+# Edited by hand; install.sh keeps an existing file and writes the template to
+# vw-t6-twin.new next to it.
 
 # --- Telemetry database -------------------------------------------------
 TWIN_DB="/var/lib/twin/telemetry.db"
@@ -22,9 +23,11 @@ TWIN_BASE_LAT="48.1476"
 TWIN_BASE_LON="11.5755"
 
 # --- Continuous sync to the twin server --------------------------------
-# At home: LAN address, no Tailscale. On the road: Tailscale (future).
-TWIN_REMOTE="twin@192.168.68.118:/var/lib/twin/incoming/telemetry.db"
-TWIN_SYNC_INTERVAL="60"
+# Tailscale address of the twin server: works at home and on the road.
+# The interval is set in sync.timer (1 min).
+TWIN_REMOTE="twin@100.126.182.125"
+# Rows confirmed by the server are deleted on the Pi after this many days.
+TWIN_KEEP_DAYS="14"
 TWIN_SSH_KEY="/root/.ssh/twin-sync"
 
 # --- Ignition watchdog (GPIO3 / physical pin 5; LOW = ignition on) -----
