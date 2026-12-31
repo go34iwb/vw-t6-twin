@@ -6,6 +6,7 @@
 # Idempotent: safe to run repeatedly.
 # Never touches an active Wi-Fi connection.
 set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
 
 # --- Source default config if present -------------------------------------
 CONFIG_FILE="${TWIN_CONFIG_FILE:-/etc/default/vw-t6-twin}"
