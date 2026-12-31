@@ -146,7 +146,7 @@
     export: {
       name: 'twin-export (export_json.py)', type: 'Export-Service (Timer, 5 min)',
       status: 'verified', source: 'verified (Push erfolgreich, 31.10.2026)',
-      description: 'Baut data/latest.json (obd_last_24h/7d, gps_last_24h, last_position, diagnostics), committet und pusht in den gh-pages-Clone /opt/vw-t6-twin-repo. Vor jedem Push: git fetch + reset --hard origin/gh-pages (verhindert Divergenz). Verifiziert: Push f120a236 am 31.10.2026 18:52 UTC.',
+      description: 'Baut data/latest.json (obd_last_24h/7d, obd diagnostics), committet und pusht in den gh-pages-Clone /opt/vw-t6-twin-repo. Vor jedem Push: git fetch + reset --hard origin/gh-pages (verhindert Divergenz). Verifiziert: Push f120a236 am 31.10.2026 18:52 UTC.',
       interfaces: ['SQLite (lesend)', 'Git (gh-pages-Clone)', 'GitHub (SSH-Key)'],
       protocols: ['JSON', 'Git over SSH', 'systemd (Timer)'],
       inputs: 'Master-DB', outputs: 'data/latest.json → gh-pages → GitHub'
@@ -189,7 +189,7 @@
     dashboard: {
       name: 'Dashboard (diese Seite)', type: 'Frontend',
       status: 'implemented', source: 'repo: dashboard/',
-      description: 'Vanilla JS ohne Build-Schritt: Chart.js (CDN), Leaflet (CDN, OpenStreetMap), Three.js (Garage). Liest data/latest.json (5-min-Takt), kein Live-Stream. Tabs: Übersicht/Antrieb, Cockpit, Telemetrie, Garage, Diagnose, System.',
+      description: 'Vanilla JS ohne Build-Schritt: Chart.js (CDN), Three.js (Garage). Liest data/latest.json (5-min-Takt), kein Live-Stream. Tabs: Übersicht/Antrieb, Cockpit, Telemetrie, Garage, Diagnose, System.',
       interfaces: ['fetch data/latest.json'],
       protocols: ['HTTP(S) (JSON)', 'OpenStreetMap Tiles (HTTP)'],
       inputs: 'latest.json', outputs: 'Interaktive Visualisierung'
