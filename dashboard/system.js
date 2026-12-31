@@ -67,13 +67,13 @@
       outputs: 'JSON-Zeilen (OBD-Antworten) an den Raspberry Pi'
     },
     pi: {
-      name: 'Raspberry Pi 3B+ (Alt: Zero 2 W/WH)', type: 'Onboard-Rechner',
-      status: 'planned', source: 'bom',
-      description: 'Hauptrechner der Fahrzeugseite (BOM #1, Spec 5 V/2,5 A, ~1,3 W idle). Läuft hier: collector.py (Erfassung), sync.py (Übertragung). 3B+ gewählt wegen Verfügbarkeit; Zero 2 W/WH wäre softwareseitig identisch (gleiche 40-Pin-HAT-Pins). Gerät ist noch nicht eingebaut.',
-      interfaces: ['USB (OBD-Adapter, Upgrade-Pfad)', 'I2C (ADS1115)', 'WiFi 2,4/5 GHz (sync)'],
-      protocols: ['UART', 'I2C', 'SSH/rsync über Tailscale', 'WiFi', 'Bluetooth (SPP)'],
-      inputs: 'OBD-Zeilen (BT), Batteriespannung (I2C/ADC)',
-      outputs: 'SQLite-DB (samples) → rsync an twin-server'
+      name: 'Raspberry Pi 2 Model B', type: 'Onboard-Rechner',
+      status: 'implemented', source: 'repo: pi/',
+      description: 'Hauptrechner der Fahrzeugseite. Läuft hier: collector.py (Erfassung), sync.py (Übertragung), chrony (Uhrzeit) und ein Watchdog. WLAN über einen USB-Stick, GPS über USB. In Betrieb, aber noch nicht im Fahrzeug eingebaut.',
+      interfaces: ['USB (WLAN-Stick, GPS, OBD-Adapter)', 'GPIO3 (Zündungssignal)'],
+      protocols: ['USB', 'WiFi', 'SSH/rsync im Heimnetz'],
+      inputs: 'OBD-Werte, GPS, Zündungssignal',
+      outputs: 'SQLite-DB → rsync an twin-server'
     },
     powerRail: {
       name: 'Bordversorgung (Zweitbatterie → DC/DC 12 V→5 V)', type: 'Stromversorgung',
@@ -87,10 +87,10 @@
     ads1115: {
       name: 'ADS1115 (I2C-ADC) + Spannungsteiler', type: 'Messverstärker',
       status: 'planned', source: 'bom',
-      description: '16-Bit-I2C-ADC (BOM #7), da der Pi keinen onboard-ADC hat. Spannungsteiler 100k/22k (Faktor 5,545) misst die Batteriespannung für power_watch.py. Noch nicht verbaut.',
+      description: '16-Bit-I2C-ADC (BOM #7), da der Pi keinen onboard-ADC hat. Mögliche spätere Messung der Zweitbatterie über einen Spannungsteiler. Nicht verbaut.',
       interfaces: ['I2C (Pi)', 'Spannungsteiler'],
       protocols: ['I2C'],
-      inputs: 'Batteriespannung (geteilt)', outputs: 'Digitaler Spannungswert an power_watch.py'
+      inputs: 'Batteriespannung (geteilt)', outputs: 'Digitaler Spannungswert (optional)'
     },
     collector: {
       name: 'collector.py (Datenerfassung)', type: 'Software (Pi)',
@@ -110,17 +110,17 @@
       inputs: 'Lokale telemetry.db (Pi)', outputs: 'telemetry*.db in /var/lib/twin/incoming/ (twin-server)'
     },
     powerWatch: {
-      name: 'power_watch.py (Power-Watchdog)', type: 'Software (Pi)',
-      status: 'implemented', source: 'repo: pi/power_watch.py',
-      description: 'Liest alle 5 s die Batteriespannung über den ADS1115. Liegt sie 30 s unter 12,0 V, fährt das System kontrolliert herunter (shutdown -h). Das Hardware-Relais ist die letzte Stufe. Code implementiert; läuft nicht (Hardware nicht verbaut).',
-      interfaces: ['I2C (ADS1115)', 'systemd (Shutdown)'],
-      protocols: ['I2C', 'POSIX (shutdown)'],
-      inputs: 'Spannungswert (I2C)', outputs: 'Kontrolliertes Herunterfahren bei Unterspannung'
+      name: 'ignition_watch.py (Zündungserkennung)', type: 'Software (Pi)',
+      status: 'implemented', source: 'repo: pi/ignition_watch.py',
+      description: 'Überwacht das Zündungssignal an GPIO3 (über Optokoppler). Bleibt die Zündung 60 s aus, wird ein letztes Mal übertragen und der Pi sauber heruntergefahren. Code installiert, aber noch nicht aktiviert (Verkabelung fehlt).',
+      interfaces: ['GPIO3 (Optokoppler)', 'systemd (Shutdown)'],
+      protocols: ['GPIO', 'systemd'],
+      inputs: 'Zündungssignal', outputs: 'Kontrolliertes Herunterfahren'
     },
     twinServer: {
       name: 'twin-server (Proxmox LXC, Debian 12)', type: 'Server / Infrastruktur',
       status: 'verified', source: 'verified (LXC, Proxmox)',
-      description: 'LXC-Container im Homelab (Intel NUC): 1 vCPU, 512 MB RAM, 8 GB Disk. Läuft Tailscale, SSH für Pi-Key, systemd-Timer twin-ingest + twin-export (je alle 5 min). Verifiziert am 31.10.2026 (Zugriff, Units, Logs).',
+      description: 'LXC-Container im Homelab (Intel NUC): 1 vCPU, 1 GB RAM, 20 GB Disk. Läuft Tailscale, SSH für Pi-Key, systemd-Timer twin-ingest + twin-export (je alle 5 min). Verifiziert am 31.10.2026 (Zugriff, Units, Logs).',
       interfaces: ['SSH (Pi, Hermes)', 'Tailscale (Netz)', 'systemd-Timer'],
       protocols: ['SSH (Ed25519)', 'Tailscale (WireGuard)'],
       inputs: 'telemetry*.db (rsync), manuelle Befehle (Hermes)',
@@ -191,7 +191,7 @@
       status: 'implemented', source: 'repo: dashboard/',
       description: 'Vanilla JS ohne Build-Schritt: Chart.js (CDN), Three.js (Garage). Liest data/latest.json (5-min-Takt), kein Live-Stream. Tabs: Übersicht/Antrieb, Cockpit, Telemetrie, Garage, Diagnose, System.',
       interfaces: ['fetch data/latest.json'],
-      protocols: ['HTTP(S) (JSON)', 'OpenStreetMap Tiles (HTTP)'],
+      protocols: ['HTTP(S) (JSON)'],
       inputs: 'latest.json', outputs: 'Interaktive Visualisierung'
     }
   };
@@ -204,7 +204,7 @@
     { id: 'obdAdapter',   x: 330, y: 60,  w: 200, h: 64,  zone: 'vehicle',  title: 'OBD-II-Adapter' },
     { id: 'powerRail',    x: 330, y: 156, w: 200, h: 64,  zone: 'vehicle',  title: 'Bordversorgung' },
     { id: 'ads1115',      x: 610, y: 120, w: 180, h: 54,  zone: 'vehicle',  title: 'ADS1115 + Teiler' },
-    { id: 'pi',           x: 610, y: 196, w: 340, h: 76,  zone: 'vehicle',  title: 'Raspberry Pi 3B+' },
+    { id: 'pi',           x: 610, y: 196, w: 340, h: 76,  zone: 'vehicle',  title: 'Raspberry Pi 2' },
     // Twin-Server
     { id: 'twinServer',   x: 40,  y: 330, w: 170, h: 96,  zone: 'server',   title: 'twin-server (LXC)' },
     { id: 'ingest',       x: 270, y: 336, w: 190, h: 60,  zone: 'server',   title: 'twin-ingest' },
@@ -568,7 +568,7 @@
     container.replaceChildren(
       html('div', { class: 'sys-power-warn' },
         html('b', { text: 'Konzeptioneller Entwurf — nicht gebaut, nicht geprüft. ' }),
-        'Keine fahrzeugsichere Aussage. Alle Werte stammen aus der BOM-Planung (docs/BOM.md) und dem Entwurf von power_watch.py; keine Messung, kein Fahrzeugtest.'),
+        'Keine fahrzeugsichere Aussage. Alle Werte stammen aus der BOM-Planung (docs/BOM.md); keine Messung, kein Fahrzeugtest.'),
       html('div', { class: 'sys-power-grid' },
         html('div', { class: 'sys-panel-box' },
           html('h3', { class: 'sys-h3', text: 'Spannungskette (Konzept)' }),
@@ -576,24 +576,24 @@
             step('Zweitbatterie (12 V)', 'Getrennt von der Starterbatterie — Vermeidung einer Entladung', 'planned'),
             step('Flachsicherung 5 A', '1,5 mm² KFZ-Kabel, ~3 m · Schutz der Leitung', 'planned'),
             step('DC/DC-Wandler 12 V → 5 V', '≥ 3 A, mit Enable-Pin (LM2596-Modul o. ä.) — kontrolliertes Ein/Aus', 'planned'),
-            step('Raspberry Pi 3B+ + GPS HAT', 'Verbraucher (Spec 5 V / 2,5 A, typ. ~0,3 A)', 'planned')),
+            step('Raspberry Pi 2 + WLAN-Stick + USB-GPS', 'Verbraucher am 5-V-Ausgang', 'planned')),
           html('h3', { class: 'sys-h3', text: 'Monitoringschleife (Konzept)' }),
           html('div', { class: 'sys-powerchain' },
             step('Spannungsteiler 100k/22k → ADS1115', 'I2C, 16-bit · Faktor 5,545 · alle 5 s ausgelesen', 'planned'),
-            step('Unterspannungs-Relais (Kemo M148)', 'Cut-off ~12,0 V · letzte Stufe, falls die GPIO-Logik versagt', 'planned')),
+            step('Unterspannungs-Relais (Kemo M148)', 'Cut-off ~12,0 V · letzte Stufe gegen Tiefentladung', 'planned'))),
         html('div', { class: 'sys-panel-box' },
           html('h3', { class: 'sys-h3', text: 'Anforderungen & aktueller Stand' }),
           html('ul', { class: 'sys-powerreqs' },
             html('li', { text: 'Fahrzeugspannung: 12-V-Bordnetz, Anschluss an Zweitbatterie (geplant).' }),
             html('li', { text: 'Sicherung: 5-A-Flachsicherung (BOM) — nicht montiert.' }),
             html('li', { text: 'Überspannungsschutz: über den DC/DC-Wandler (LM2596 o. ä.) — Konzept, nicht geprüft.' }),
-            html('li', { text: 'Unterspannungsschutz: softwareseitig (power_watch.py, Code fertig) + Relais (BOM).' }),
-            html('li', { text: 'Kontrolliertes Herunterfahren: implemented in power_watch.py (30 s Hold, 5 s Takt).' }),
-            html('li', { text: 'Klemme-15-/Zündungssignal: NICHT spezifiziert — bewusst kein Enable-Signal aus dem Bordnetz eingeplant, da die Zweitbatterie unabhängig vom Bordnetz bleibt.' }),
-            html('li', { text: 'Ruhestrom bei ausgeschalteter Zündung: NICHT spezifiziert / nicht gemessen — muss bei der Realisierung ermittelt werden (Pi 3B+ typ. ~1,3 W / 5 V ≈ 260 mA plus GPS-Modul, exakter Wert zu messen).' }),
+            html('li', { text: 'Unterspannungsschutz: Relais (geplant).' }),
+            html('li', { text: 'Kontrolliertes Herunterfahren: ignition_watch.py, 60 s nach Zündung aus (noch nicht aktiviert).' }),
+            html('li', { text: 'Zündungssignal: über Optokoppler an GPIO3 (geplant).' }),
+            html('li', { text: 'Ruhestrom bei ausgeschalteter Zündung: NICHT spezifiziert / nicht gemessen — muss bei der Realisierung ermittelt werden.' }),
             html('li', { text: 'Entladung der Starterbatterie: entkoppelt durch Zweitbatterie (Konzept); Kapazität/Größe der Zweitbatterie noch nicht spezifiziert.' })
           ),
-          html('p', { class: 'muted', text: 'Bewusste Lücke: Ohne Zündungssignal läuft die Einheit, solange die Zweitbatterie es trägt — der Watchdog ist dann der einzige Schutz. Bei der Realisierung zu klären (siehe offene Fragen im Abschlussbericht).' })
+          html('p', { class: 'muted', text: 'Solange die Zündungserkennung nicht angeschlossen ist, läuft der Pi, bis die Zweitbatterie leer ist oder der Strom getrennt wird.' })
         )
       )
     );

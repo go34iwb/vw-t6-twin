@@ -97,12 +97,10 @@ synthetic/ELM327 OBD ───────────────┘           
                                                                                   ▼
                                                                         twin-server: /var/lib/twin/incoming/telemetry.db
                                                                                   │
-                                                                              twin-ingest → master DB → export_json → dashboard
+                                                                              twin-ingest → PostgreSQL → Grafana, autoencoder
 ```
 
-GPS has no fix → `lat`/`lon` are left empty; OBD values are still written.
-
-**Note:** `export_json.py` on the twin-server still reads from SQLite (`/var/lib/twin/telemetry.db`). It must be ported to read from PostgreSQL before `twin-export.timer` is enabled for production use.
+Without a GPS fix no GPS rows are written; OBD values are still written.
 
 ## Switching from synthetic to real OBD
 

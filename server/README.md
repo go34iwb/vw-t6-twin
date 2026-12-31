@@ -60,7 +60,7 @@ Restore must use the same settings to avoid encoding mismatches.
 systemctl is-active postgresql twin-ingest.timer
 # twin-export.timer is installed but NOT enabled by default.
 # Enable it manually when you are ready to publish:
-#   systemctl enable --now twin-export.timer
+#   touch /etc/twin-publish-enabled && systemctl enable --now twin-export.timer
 
 # Ingest ran successfully?
 journalctl -u twin-ingest.service -n 10 --no-pager
@@ -107,8 +107,11 @@ sudo -u twin psql -d twin -f /var/lib/twin/twin_backup_*.sql
 | `/etc/systemd/system/twin-ingest.service` | Ingest service (User=twin, oneshot) |
 | `/etc/systemd/system/twin-ingest.timer` | Runs ingest every 5 minutes |
 | `/etc/systemd/system/twin-export.service` | Export service (User=twin, oneshot) |
-| `/etc/systemd/system/twin-export.timer` | Runs export every 5 minutes |
-| `/var/lib/twin/` | Master DB directory (owned by twin) |
+| `/etc/systemd/system/twin-export.timer` | Runs export every 5 minutes; installed but **not enabled** |
+| `/usr/local/bin/twin-anomaly.py` | Anomaly detection (status, train, score) |
+| `/etc/systemd/system/twin-anomaly.service` | Anomaly scoring service (User=twin, oneshot) |
+| `/etc/systemd/system/twin-anomaly.timer` | Runs scoring every 5 minutes |
+| `/var/lib/twin/` | Data directory (owned by twin); the master DB itself is in PostgreSQL |
 | `/var/lib/twin/incoming/` | Incoming Pi sync directory (owned by twin) |
 
 ## Data flow
@@ -116,8 +119,8 @@ sudo -u twin psql -d twin -f /var/lib/twin/twin_backup_*.sql
 ```text
 Pi (collector) → rsync → /var/lib/twin/incoming/ (twin-server)
                                       ↓ twin-ingest (every 5 min)
-                    /var/lib/twin/telemetry.db (master DB, PostgreSQL-backed schema)
-                                      ↓ twin-export (every 5 min)
+                    PostgreSQL database "twin"
+                                      ↓ twin-export (disabled)
                               data/latest.json → gh-pages → GitHub Pages
 ```
 
@@ -188,11 +191,12 @@ tables. The `grafana_ro` role (if it exists) is granted SELECT on both tables.
   Local peer authentication is used for the `twin` system user — no password,
   no direct network access for `twin`.
 - Role `twin` and database `twin` are owned by the `twin` system user.
-- `grafana_ro` is a read-only role: SELECT only on `telemetry` and `diagnostics`,
+- `grafana_ro` is a read-only role: SELECT only on `telemetry`, `diagnostics`,
+  `anomaly` and `anomaly_model`,
   connection limit 8, no password in the repo.
 - Grafana access (already configured on the server, do not change there):
   - `/etc/postgresql/15/main/conf.d/network.conf` with `listen_addresses = '*'`
   - `pg_hba.conf` line: `host twin grafana_ro 192.168.68.120/32 scram-sha-256`
-  - Role `grafana_ro` has SELECT on `telemetry` and `diagnostics`, read-only,
+  - Role `grafana_ro` has SELECT on the four tables above, read-only,
     connection limit 8. The password is not stored in this repository.
 - No secrets, private keys, or credentials are stored in this repository.

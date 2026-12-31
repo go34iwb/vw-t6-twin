@@ -6,3 +6,9 @@ __pycache__/
 anomaly-service/
 # SQLite databases
 *.db
+
+# SQLite WAL files
+*.db-shm
+*.db-wal
+# Old dashboard
+index-drivetrain.html

@@ -1,38 +1,35 @@
-# Grafana Dashboard — VW T6 Digital Twin
+# Grafana
 
-Grafana-Dashboard für die VW T6 Digital Twin Telemetrie. Liest aus der PostgreSQL-Datenbank `twin` auf dem twin-server über den Read-only-DB-User `grafana_ro`.
+Das Dashboard liest direkt aus der PostgreSQL-Datenbank auf dem Twin-Server. Grafana läuft in einem eigenen Container und ist nur im Heimnetz erreichbar.
 
-## Dateien
+## Inhalt
 
-| Datei | Zweck |
-|-------|-------|
-| `grafana/vw-t6-grafana-dashboard.json` | Dashboard-Export (Grafana JSON-Format) |
+- **Immer sichtbar:** aktuelle Werte, Draufsicht des Fahrzeugs, Route, Fehlercodes
+- **Zum Aufklappen:** Fahrten und Positionen, Verläufe, Autoencoder
 
-## Datenbankzugriff
+In der Draufsicht heißt Grün in Ordnung, Orange Warnung oder Auffälligkeit, Rot Fehlercode oder Grenzwert, Grau kein Sensor vorhanden.
 
-Das Dashboard liest aus der PostgreSQL-Datenbank `twin` auf dem twin-server. Der Zugriff erfolgt über den dedizierten, schreibgeschützten Datenbank-User `grafana_ro`:
+## Datenquelle anlegen
 
-- Rolle: `grafana_ro` — SELECT nur auf `telemetry` und `diagnostics`
-- Connection Limit: 8 gleichzeitige Verbindungen
-- Authentifizierung: scram-sha-256 (Passwort nicht im Repository)
-- Netzwerkzugriff: nur von 192.168.68.120/32 erlaubt (`pg_hba.conf`)
+**Connections → Data sources → Add → PostgreSQL**
 
-Der `grafana_ro`-Passwort wird nicht im Repository gespeichert und muss separat am Grafana-Server eingetragen werden.
+| Feld | Wert |
+|---|---|
+| Host | `192.168.68.118:5432` |
+| Database | `twin` |
+| User | `grafana_ro` |
+| Password | liegt nur auf dem Twin-Server, nicht in diesem Repository |
+| TLS/SSL Mode | `disable` (nur Heimnetz) |
 
-## Import in Grafana
+`grafana_ro` darf nur lesen und sich nur vom Grafana-Container aus anmelden. Benötigt wird `SELECT` auf `telemetry`, `diagnostics`, `anomaly` und `anomaly_model`.
 
-1. Grafana öffnen (z. B. `http://<grafana-host>:3000`)
-2. Menü: **Dashboards → Import**
-3. Datei `grafana/vw-t6-grafana-dashboard.json` auswählen und hochladen
-4. Datenquelle `twin` (PostgreSQL) zuweisen — muss als `grafana_ro` konfiguriert sein
-5. Dashboard speichern
+## Dashboard importieren
 
-## Was das Dashboard zeigt
+1. **Dashboards → New → Import**
+2. `vw-t6-grafana-dashboard.json` hochladen
+3. Unter „Twin-Datenbank“ die Datenquelle auswählen
+4. **Import**, bei einer neuen Version **Import (Overwrite)**
 
-Das Dashboard visualisiert Telemetriedaten aus der Tabelle `telemetry` der Master-DB `twin` auf dem twin-server:
+Änderungen am besten hier in der Datei nachziehen, sonst gehen sie beim nächsten Import verloren.
 
-- OBD-Daten (rpm, speed_kmh, coolant_c, battery_v, fuel_pct) als Zeitreihen
-- GPS-Daten (lat, lon, alt_m) als Karten-Layer (sofern ein Fix vorliegt)
-- Diagnosen (DTCs, MIL-Status)
-
-GPS-Positionsdaten werden **nicht** auf GitHub Pages veröffentlicht, können aber lokal über dieses Dashboard eingesehen werden.
+Das Dashboard zeigt Positionen. Screenshots deshalb nicht ungeprüft weitergeben.
