@@ -112,7 +112,7 @@
     powerWatch: {
       name: 'ignition_watch.py (Zündungserkennung)', type: 'Software (Pi)',
       status: 'implemented', source: 'repo: pi/ignition_watch.py',
-      description: 'Überwacht das Zündungssignal an GPIO3 (über Optokoppler). Bleibt die Zündung 60 s aus, wird ein letztes Mal übertragen und der Pi sauber heruntergefahren. Code installiert, aber noch nicht aktiviert (Verkabelung fehlt).',
+      description: 'Überwacht das Zündungssignal an GPIO3 (über Optokoppler). Bleibt die Zündung 3 Minuten aus, wird ein letztes Mal übertragen und der Pi sauber heruntergefahren. Code installiert, aber noch nicht aktiviert (Verkabelung fehlt).',
       interfaces: ['GPIO3 (Optokoppler)', 'systemd (Shutdown)'],
       protocols: ['GPIO', 'systemd'],
       inputs: 'Zündungssignal', outputs: 'Kontrolliertes Herunterfahren'
@@ -588,7 +588,7 @@
             html('li', { text: 'Sicherung: 5-A-Flachsicherung (BOM) — nicht montiert.' }),
             html('li', { text: 'Überspannungsschutz: über den DC/DC-Wandler (LM2596 o. ä.) — Konzept, nicht geprüft.' }),
             html('li', { text: 'Unterspannungsschutz: Relais (geplant).' }),
-            html('li', { text: 'Kontrolliertes Herunterfahren: ignition_watch.py, 60 s nach Zündung aus (noch nicht aktiviert).' }),
+            html('li', { text: 'Kontrolliertes Herunterfahren: ignition_watch.py, 3 Minuten nach Zündung aus (noch nicht aktiviert).' }),
             html('li', { text: 'Zündungssignal: über Optokoppler an GPIO3 (geplant).' }),
             html('li', { text: 'Ruhestrom bei ausgeschalteter Zündung: NICHT spezifiziert / nicht gemessen — muss bei der Realisierung ermittelt werden.' }),
             html('li', { text: 'Entladung der Starterbatterie: entkoppelt durch Zweitbatterie (Konzept); Kapazität/Größe der Zweitbatterie noch nicht spezifiziert.' })
