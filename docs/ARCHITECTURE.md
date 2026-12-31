@@ -41,7 +41,7 @@ OBD-II ──────────────► collector.py         │   
 
 **`sync.py`** (`sync.timer`, jede Minute) schickt nur die Zeilen, die seit der letzten bestätigten Übertragung dazugekommen sind. Ohne Verbindung bleiben die Daten auf dem Pi und werden später nachgeholt. Bestätigte Zeilen löscht der Pi nach 14 Tagen.
 
-**`ignition_watch.py`** überwacht GPIO3. Bleibt die Zündung 60 s aus, stoppt es die Aufzeichnung, überträgt ein letztes Mal und fährt den Pi herunter.
+**`ignition_watch.py`** überwacht GPIO3. Bleibt die Zündung 3 Minuten aus, stoppt es die Aufzeichnung, überträgt ein letztes Mal und fährt den Pi herunter.
 
 **Watchdog:** Hängt sich das System auf, startet der Pi nach etwa einer Minute neu.
 

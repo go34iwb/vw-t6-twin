@@ -6,7 +6,7 @@ Watches GPIO3 (physical pin 5) with internal pull-up:
   LOW  = ignition on
   HIGH = ignition off
 
-If GPIO3 stays HIGH longer than TWIN_IGN_DELAY (default 60 s), shut down cleanly:
+If GPIO3 stays HIGH longer than TWIN_IGN_DELAY (default 180 s), shut down cleanly:
   1. stop the collector service
   2. SQLite WAL checkpoint
   3. final sync attempt (with timeout)
@@ -18,7 +18,7 @@ TWIN_IGN_DRYRUN=1  -> log only, no shutdown (for testing)
 Logs to journald (logging to stdout/stderr, captured by systemd).
 
 Installed but NOT enabled by install.sh — otherwise the Pi shuts down after
-60 s without the test jumper.
+180 s without the test jumper.
 """
 
 import os
@@ -33,11 +33,11 @@ except ImportError:
     GPIO = None
 
 GPIO_PIN = int(os.environ.get("TWIN_IGN_GPIO", "3"))  # BCM 3 = physical pin 5
-IGN_DELAY = float(os.environ.get("TWIN_IGN_DELAY", "60"))
+IGN_DELAY = float(os.environ.get("TWIN_IGN_DELAY", "180"))
 IGN_DRYRUN = os.environ.get("TWIN_IGN_DRYRUN", "0") == "1"
 COLLECTOR_SERVICE = os.environ.get("TWIN_COLLECTOR_SERVICE", "collector.service")
 SYNC_SERVICE = os.environ.get("TWIN_SYNC_SERVICE", "sync.service")
-SYNC_TIMEOUT = float(os.environ.get("TWIN_SYNC_TIMEOUT", "30"))
+SYNC_TIMEOUT = float(os.environ.get("TWIN_SYNC_TIMEOUT", "60"))
 DB_PATH = os.environ.get("TWIN_DB", "/var/lib/twin/telemetry.db")
 POLL_INTERVAL_S = float(os.environ.get("TWIN_IGN_POLL_INTERVAL", "2"))
 

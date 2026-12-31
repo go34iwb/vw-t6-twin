@@ -124,6 +124,8 @@ def main():
             size += send(rows)
             save_position(conn, new_pos)
             total += sum(map(len, rows.values()))
+            if max(map(len, rows.values())) < BATCH:
+                break  # rows recorded meanwhile are sent in the next run
         pruned = prune(conn)
         log.info("sync ok -> %s: %d rows, %d bytes, %d old rows deleted",
                  REMOTE, total, size, pruned)

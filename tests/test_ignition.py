@@ -25,7 +25,7 @@ class IgnitionWatchDefaultsTests(unittest.TestCase):
         self.assertEqual(ignition_watch.SYNC_SERVICE, "sync.service")
 
     def test_default_delay_and_poll(self):
-        self.assertEqual(ignition_watch.IGN_DELAY, 60.0)
+        self.assertEqual(ignition_watch.IGN_DELAY, 180.0)
         self.assertEqual(ignition_watch.POLL_INTERVAL_S, 2.0)
         self.assertFalse(ignition_watch.IGN_DRYRUN)
 

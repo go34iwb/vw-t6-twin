@@ -80,6 +80,17 @@ class SyncTests(unittest.TestCase):
             self.run_sync()
         self.assertEqual([len(s["telemetry"]) for s in self.sent], [10, 10, 5])
 
+    def test_rows_recorded_while_sending_wait_for_next_run(self):
+        self.add(NOW - 100)
+        real_send = sync.send
+
+        def slow_send(rows):
+            self.add(NOW - 99 + len(self.sent))  # the collector keeps recording
+            return real_send(rows)
+        with mock.patch.object(sync, "send", side_effect=slow_send):
+            self.run_sync()
+        self.assertEqual(len(self.sent), 1)
+
     def test_old_rows_deleted_only_when_confirmed(self):
         old = NOW - 100 * 86400
         self.add(old)
