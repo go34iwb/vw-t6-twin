@@ -183,6 +183,20 @@ journald logging capped at 50 M, installed by `install.sh`:
 idempotent: rerunning `install.sh` rewrites the same file and restarts the
 service, which is safe.
 
+## Systemd watchdog
+
+`install.sh` also installs a systemd runtime watchdog:
+
+```
+[Manager]
+RuntimeWatchdogSec=1min
+```
+
+If the system hangs and cannot service the watchdog for 1 minute, systemd
+reboots the Pi automatically. This takes effect after the next reboot —
+`install.sh` does not run `systemctl daemon-reexec`, so no running service is
+interrupted.
+
 ## Clock synchronisation (chrony + GPS)
 
 `chrony` keeps the system clock in sync. It uses the system's default internet

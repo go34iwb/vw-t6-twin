@@ -86,6 +86,14 @@ EOF
 sudo systemctl restart systemd-journald
 echo "   -> journald: Storage=persistent, SystemMaxUse=50M, SyncIntervalSec=5m"
 
+echo "[6b/8] systemd watchdog (reboots on hang)"
+sudo mkdir -p /etc/systemd/system.conf.d
+sudo tee /etc/systemd/system.conf.d/watchdog.conf >/dev/null <<'EOF'
+[Manager]
+RuntimeWatchdogSec=1min
+EOF
+echo "   -> watchdog: RuntimeWatchdogSec=1min (takes effect after next reboot)"
+
 echo "[7/8] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
 echo "   -> SKIP: Tailscale (added later for road use)"
 echo "   -> SKIP: Bluetooth pairing / ELM327 (no BT hardware; synthetic OBD for now)"
