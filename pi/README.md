@@ -70,7 +70,7 @@ Key settings:
 | `TWIN_OBD_SOURCE` | `synthetic` (default) or `elm327` — switch without touching code |
 | `TWIN_REMOTE` | Sync target `user@host`; Tailscale address, works at home and on the road |
 | `TWIN_KEEP_DAYS` | Confirmed rows are deleted on the Pi after this many days (default 14) |
-| `TWIN_IGN_DELAY` | Ignition-off → shutdown delay in seconds (default 60) |
+| `TWIN_IGN_DELAY` | Ignition-off → shutdown delay in seconds (default 180) |
 | `TWIN_IGN_DRYRUN` | `1` = log only, no shutdown |
 
 ### Services
@@ -122,7 +122,7 @@ up to 100,000 rows per table and run. Confirmed rows are deleted after `TWIN_KEE
 ## Ignition test
 
 The ignition watchdog is **installed but not enabled** — do not enable it until
-you have a test jumper, otherwise the Pi shuts down after 60 s.
+you have a test jumper, otherwise the Pi shuts down after 180 s.
 
 - **Ignition ON:** Dupont jumper between pin 5 (GPIO3) and pin 6 (GND) → GPIO3
   reads LOW.
