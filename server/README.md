@@ -33,11 +33,11 @@ touch Proxmox.
 2. Inside the container, fetch and run the install script:
 
    ```bash
-   git clone --filter=blob:none --no-checkout --branch server-setup \
+   git clone --filter=blob:none --no-checkout --branch main \
        https://github.com/go34iwb/vw-t6-twin.git ~/vw-t6-twin
    cd ~/vw-t6-twin
    git sparse-checkout set server
-   git checkout server-setup
+   git checkout main
    sudo ./server/install.sh
    ```
 
@@ -113,13 +113,15 @@ sudo -u twin psql -d twin -f /var/lib/twin/twin_backup_*.sql
 
 ## Data flow
 
-```
+```text
 Pi (collector) → rsync → /var/lib/twin/incoming/ (twin-server)
                                       ↓ twin-ingest (every 5 min)
                     /var/lib/twin/telemetry.db (master DB, PostgreSQL-backed schema)
                                       ↓ twin-export (every 5 min)
                               data/latest.json → gh-pages → GitHub Pages
 ```
+
+**Note:** `export_json.py` on the twin-server still reads from SQLite (`/var/lib/twin/telemetry.db`). It must be ported to read from PostgreSQL before `twin-export.timer` is enabled for production use.
 
 ## Privacy
 
@@ -128,25 +130,6 @@ OBD telemetry (rpm, speed_kmh, coolant_c, battery_v, fuel_pct) and diagnostics
 to `data/latest.json`. Real GPS coordinates (lat/lon/alt_m) are collected on the
 Pi and stored in the master DB on the twin server, but never exported to the
 public dashboard.
-
-## Retiring the old synthetic generator (do not remove yet)
-
-The server still carries the legacy synthetic test-data setup from before the
-Pi produced its own OBD data. It can be retired once the Pi-to-PostgreSQL
-pipeline is fully proven:
-
-| Path | Owner | Purpose |
-|---|---|---|
-| `/opt/twin-synthetic/gen_synthetic_pi_db.py` | root | Legacy synthetic DB generator |
-| `/var/lib/twin/incoming-synthetic/` | twin | Legacy incoming directory |
-| `/var/lib/twin/incoming-synthetic/telemetry_synthetic.db` | root | Legacy synthetic telemetry DB |
-| `/var/lib/twin/telemetry-synthetic.db` | twin | Legacy master DB |
-
-Retirement steps (not yet performed):
-1. Stop and disable `twin-ingest.timer` if it points at the synthetic paths.
-2. Confirm `twin-ingest.service` now uses `/var/lib/twin/telemetry.db` and `/var/lib/twin/incoming`.
-3. Verify the new `twin` database receives real/synthetic Pi data via `incoming/`.
-4. Remove `/opt/twin-synthetic/`, `/var/lib/twin/incoming-synthetic/`, and `/var/lib/twin/telemetry-synthetic.db`.
 
 ## Testing the ingest
 

@@ -1,0 +1,4912 @@
+{
+ "__inputs": [
+  {
+   "name": "DS_TWIN",
+   "label": "Twin-Datenbank",
+   "type": "datasource",
+   "pluginId": "grafana-postgresql-datasource",
+   "pluginName": "PostgreSQL"
+  }
+ ],
+ "title": "VW T6 Digital Twin",
+ "uid": "vw-t6-twin",
+ "tags": [
+  "vw-t6"
+ ],
+ "timezone": "browser",
+ "editable": true,
+ "schemaVersion": 39,
+ "version": 8,
+ "refresh": "1m",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "templating": {
+  "list": [
+   {
+    "name": "source",
+    "label": "OBD-Quelle",
+    "type": "query",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "${DS_TWIN}"
+    },
+    "query": "SELECT DISTINCT source FROM telemetry WHERE source <> 'gps' ORDER BY 1",
+    "definition": "SELECT DISTINCT source FROM telemetry WHERE source <> 'gps' ORDER BY 1",
+    "refresh": 2,
+    "includeAll": false,
+    "multi": false,
+    "sort": 0,
+    "current": {
+     "text": "synthetic",
+     "value": "synthetic"
+    }
+   }
+  ]
+ },
+ "annotations": {
+  "list": [
+   {
+    "name": "Alarme",
+    "enable": true,
+    "iconColor": "red",
+    "datasource": {
+     "type": "grafana-postgresql-datasource",
+     "uid": "${DS_TWIN}"
+    },
+    "rawQuery": true,
+    "rawSql": "WITH x AS (\n  SELECT ts, signal, score, actual, expected, CASE WHEN lag(ts) OVER w IS NULL OR ts - lag(ts) OVER w > interval '2 minutes' THEN 1 ELSE 0 END AS neu\n  FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND alarm WINDOW w AS (PARTITION BY signal ORDER BY ts)\n), y AS (SELECT *, sum(neu) OVER (PARTITION BY signal ORDER BY ts) AS nr FROM x)\nSELECT extract(epoch FROM min(ts)) AS time, extract(epoch FROM max(ts)) + 30 AS timeend, 'Auffällig: ' || CASE signal WHEN 'rpm' THEN 'Drehzahl' WHEN 'speed_kmh' THEN 'Geschwindigkeit' WHEN 'coolant_c' THEN 'Kühlmittel' WHEN 'battery_v' THEN 'Batteriespannung' ELSE signal END AS text FROM y GROUP BY signal, nr",
+    "format": "table",
+    "target": {
+     "refId": "Anno",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH x AS (\n  SELECT ts, signal, score, actual, expected, CASE WHEN lag(ts) OVER w IS NULL OR ts - lag(ts) OVER w > interval '2 minutes' THEN 1 ELSE 0 END AS neu\n  FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND alarm WINDOW w AS (PARTITION BY signal ORDER BY ts)\n), y AS (SELECT *, sum(neu) OVER (PARTITION BY signal ORDER BY ts) AS nr FROM x)\nSELECT extract(epoch FROM min(ts)) AS time, extract(epoch FROM max(ts)) + 30 AS timeend, 'Auffällig: ' || CASE signal WHEN 'rpm' THEN 'Drehzahl' WHEN 'speed_kmh' THEN 'Geschwindigkeit' WHEN 'coolant_c' THEN 'Kühlmittel' WHEN 'battery_v' THEN 'Batteriespannung' ELSE signal END AS text FROM y GROUP BY signal, nr",
+     "format": "table"
+    }
+   }
+  ]
+ },
+ "links": [],
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Letzte Daten",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_TWIN}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT extract(epoch FROM now() - max(ts))::int AS \"Alter\" FROM telemetry"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 900
+       },
+       {
+        "color": "red",
+        "value": 3600
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   },
+   "description": "Alter des neuesten Messwerts. Bis etwa 7 Minuten ist normal, weil alle 5 Minuten importiert wird."
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Batterie",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_TWIN}"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT ts AS \"time\", battery_v FROM telemetry WHERE source = '${source}' AND battery_v IS NOT NULL ORDER BY ts DESC LIMIT 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "volt",
+     "decimals": 1,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 12.0
+       },
+       {
+        "color": "green",
+        "value": 12.4
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Kühlmittel",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_TWIN}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT ts AS \"time\", coolant_c FROM telemetry WHERE source = '${source}' AND coolant_c IS NOT NULL ORDER BY ts DESC LIMIT 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "celsius",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       },
+       {
+        "color": "green",
+        "value": 70
+       },
+       {
+        "color": "orange",
+        "value": 100
+       },
+       {
+        "color": "red",
+        "value": 110
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Tank",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_TWIN}"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT ts AS \"time\", fuel_pct FROM telemetry WHERE source = '${source}' AND fuel_pct IS NOT NULL ORDER BY ts DESC LIMIT 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "decimals": 0,
+     "min": 0,
+     "max": 100,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 15
+       },
+       {
+        "color": "green",
+        "value": 30
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "none",
+    "textMode": "value",
+    "justifyMode": "center"
+   }
+  },
+  {
+   "id": 5,
+   "type": "canvas",
+   "title": "Draufsicht",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_TWIN}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 24
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "WITH t AS (\n  SELECT * FROM telemetry WHERE source = '${source}' ORDER BY ts DESC LIMIT 1\n), g AS (\n  SELECT ts, lat, speed_kmh FROM telemetry WHERE source = 'gps' ORDER BY ts DESC LIMIT 1\n), d AS (\n  SELECT ts, status, codes FROM diagnostics ORDER BY ts DESC LIMIT 1\n), c AS (\n  SELECT x->>'code' AS code, CASE\n    WHEN x->>'code' ~ '^P07|^P0218|^P08|^P09' THEN 'getriebe'\n    WHEN x->>'code' ~ '^P011[5-9]|^P012[5-8]|^P0217|^P048' THEN 'kuehlung'\n    WHEN x->>'code' ~ '^P008[7-9]|^P009|^P017[0-5]|^P023[0-3]|^P04[4-6]' THEN 'tank'\n    WHEN x->>'code' ~ '^P04[0-3]|^P200[0-3]|^P22|^P24[4-6]' THEN 'abgas'\n    WHEN x->>'code' ~ '^P056' THEN 'batterie'\n    WHEN x->>'code' ~ '^P062' THEN 'lima'\n    WHEN x->>'code' ~ '^P0[0-3]|^P2[01]' THEN 'motor'\n    ELSE 'steuergeraet' END AS teil\n  FROM d CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(d.codes) = 'array' THEN d.codes ELSE '[]'::jsonb END) x\n), a AS (\n  SELECT signal FROM anomaly WHERE source = '${source}' AND alarm AND ts > now() - interval '15 minutes' GROUP BY 1 ORDER BY max(score) DESC LIMIT 1\n), v AS (\n  SELECT t.*, extract(epoch FROM now() - t.ts)::int AS obd_age,\n    (SELECT extract(epoch FROM now() - ts)::int FROM g) AS gps_age,\n    (SELECT lat IS NOT NULL FROM g) AS gps_fix,\n    (SELECT status FROM d) AS diag,\n    now() - t.ts < interval '15 minutes' AS neu,\n    coalesce(now() - (SELECT ts FROM g) < interval '15 minutes', false) AS gps_neu\n  FROM t\n)\nSELECT CASE WHEN '${source}' = 'synthetic' THEN 'TESTDATEN' ELSE 'Echte Daten' END AS quelle,\n  rpm, speed_kmh, coolant_c, battery_v, fuel_pct, obd_age, gps_age, least(obd_age, gps_age) AS srv_age,\n  coalesce((SELECT string_agg(DISTINCT code, ', ') FROM c), 'keine') AS codes,\n  CASE WHEN NOT EXISTS (SELECT 1 FROM anomaly_model WHERE active AND source = '${source}') THEN 'kein Modell'\n    ELSE coalesce((SELECT CASE signal WHEN 'rpm' THEN 'Drehzahl' WHEN 'speed_kmh' THEN 'Tempo' WHEN 'coolant_c' THEN 'Kühlung' WHEN 'battery_v' THEN 'Spannung' ELSE signal END FROM a), 'keine') END AS anomalie,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'motor') THEN 2 WHEN EXISTS (SELECT 1 FROM a WHERE signal IN ('rpm', 'load_pct', 'map_kpa', 'maf_gs', 'intake_c')) THEN 1 WHEN rpm IS NULL THEN 9 ELSE 0 END AS st_motor,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'kuehlung') OR coolant_c > 110 THEN 2 WHEN EXISTS (SELECT 1 FROM a WHERE signal IN ('coolant_c')) THEN 1 WHEN coolant_c > 100 THEN 1 WHEN coolant_c IS NULL THEN 9 ELSE 0 END AS st_kuehlung,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'batterie') OR battery_v < 11.8 THEN 2 WHEN battery_v < 12.2 THEN 1 WHEN battery_v IS NULL THEN 9 ELSE 0 END AS st_batterie,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'lima') THEN 2 WHEN EXISTS (SELECT 1 FROM a WHERE signal IN ('battery_v')) THEN 1 WHEN rpm > 0 AND battery_v < 13.0 THEN 1 WHEN battery_v IS NULL THEN 9 ELSE 0 END AS st_lima,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'tank') THEN 2 WHEN EXISTS (SELECT 1 FROM a WHERE signal IN ('rail_kpa')) THEN 1 WHEN fuel_pct < 15 THEN 1 WHEN fuel_pct IS NULL THEN 9 ELSE 0 END AS st_tank,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'getriebe') THEN 2 WHEN EXISTS (SELECT 1 FROM a WHERE signal IN ('speed_kmh')) THEN 1 WHEN diag = 'ok' THEN 0 ELSE 9 END AS st_getriebe,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'abgas') THEN 2 WHEN diag = 'ok' THEN 0 ELSE 9 END AS st_abgas,\n  CASE WHEN EXISTS (SELECT 1 FROM c WHERE teil = 'steuergeraet') THEN 2 WHEN diag = 'ok' THEN 0 ELSE 9 END AS st_steuergeraet,\n  CASE WHEN NOT neu OR diag = 'error' THEN 2 WHEN diag IS DISTINCT FROM 'ok' THEN 1 ELSE 0 END AS st_obd,\n  CASE WHEN NOT gps_neu THEN 2 WHEN NOT coalesce(gps_fix, false) THEN 1 ELSE 0 END AS st_gps,\n  CASE WHEN neu OR gps_neu THEN 0 ELSE 2 END AS st_pi,\n  9 AS st_ohne,\n  (neu AND rpm > 0)::int AS fl_kraftstoff,\n  (neu AND rpm > 0)::int AS fl_kuehlung,\n  (neu AND rpm > 0)::int AS fl_abgas,\n  (neu AND speed_kmh > 1)::int AS fl_antrieb,\n  (neu AND rpm > 0)::int AS fl_lima,\n  (neu AND battery_v > 13.0)::int AS fl_strom,\n  (neu OR gps_neu)::int AS fl_strom_pi,\n  neu::int AS fl_obd,\n  gps_neu::int AS fl_gps\nFROM v"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "rpm"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "rotrpm"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "speed_kmh"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "velocitykmh"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "coolant_c"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "celsius"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "battery_v"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "volt"
+       },
+       {
+        "id": "decimals",
+        "value": 1
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fuel_pct"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "percent"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "obd_age"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "gps_age"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "srv_age"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "s"
+       },
+       {
+        "id": "decimals",
+        "value": 0
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "/^st_/"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "OK",
+            "color": "#2B5A3C",
+            "index": 0
+           },
+           "1": {
+            "text": "Warnung",
+            "color": "#B35C00",
+            "index": 1
+           },
+           "2": {
+            "text": "Fehler",
+            "color": "#D0142C",
+            "index": 2
+           },
+           "9": {
+            "text": "kein Sensor",
+            "color": "#454C57",
+            "index": 3
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_kraftstoff"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#FF9830",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_kuehlung"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#5794F2",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_abgas"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#A0A7B4",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_antrieb"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#73BF69",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_lima"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#73BF69",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_strom"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#FADE2A",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_strom_pi"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#FADE2A",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_obd"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#CA95E5",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "fl_gps"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "aus",
+            "color": "transparent",
+            "index": 0
+           },
+           "1": {
+            "text": "an",
+            "color": "#CA95E5",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "inlineEditing": false,
+    "showAdvancedTypes": true,
+    "panZoom": false,
+    "infinitePan": false,
+    "root": {
+     "type": "frame",
+     "name": "T6",
+     "background": {
+      "color": {
+       "fixed": "transparent"
+      }
+     },
+     "border": {
+      "color": {
+       "fixed": "transparent"
+      }
+     },
+     "constraint": {
+      "horizontal": "left",
+      "vertical": "top"
+     },
+     "placement": {
+      "top": 0,
+      "left": 0,
+      "width": 100,
+      "height": 100
+     },
+     "elements": [
+      {
+       "type": "rectangle",
+       "name": "Karosserie",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12
+       },
+       "background": {
+        "color": {
+         "fixed": "#1F242C"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#8D96A5"
+        },
+        "width": 2,
+        "radius": 34
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 7,
+        "right": 7,
+        "top": 1,
+        "bottom": 9,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Windschutzscheibe",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12
+       },
+       "background": {
+        "color": {
+         "fixed": "#5B7E9A"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 14,
+        "right": 14,
+        "top": 30,
+        "bottom": 68.9,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Heckscheibe",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12
+       },
+       "background": {
+        "color": {
+         "fixed": "#5B7E9A"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 18,
+        "right": 18,
+        "top": 88,
+        "bottom": 11,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Rad VL",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12
+       },
+       "background": {
+        "color": {
+         "fixed": "#0B0D10"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#8D96A5"
+        },
+        "width": 1,
+        "radius": 4
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 1.5,
+        "right": 93.5,
+        "top": 19,
+        "bottom": 71,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Rad VR",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12
+       },
+       "background": {
+        "color": {
+         "fixed": "#0B0D10"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#8D96A5"
+        },
+        "width": 1,
+        "radius": 4
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 93.5,
+        "right": 1.5,
+        "top": 19,
+        "bottom": 71,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Rad HL",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12
+       },
+       "background": {
+        "color": {
+         "fixed": "#0B0D10"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#8D96A5"
+        },
+        "width": 1,
+        "radius": 4
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 1.5,
+        "right": 93.5,
+        "top": 69,
+        "bottom": 21,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Rad HR",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12
+       },
+       "background": {
+        "color": {
+         "fixed": "#0B0D10"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#8D96A5"
+        },
+        "width": 1,
+        "radius": 4
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 93.5,
+        "right": 1.5,
+        "top": 69,
+        "bottom": 21,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Kühlung",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Kühlung"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_kuehlung",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 24,
+        "right": 24,
+        "top": 2.6,
+        "bottom": 91.2,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": 0.577,
+          "y": -1
+         },
+         "target": {
+          "x": 0.533,
+          "y": 1
+         },
+         "targetName": "Motor",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0.577,
+          "y": -1
+         },
+         "target": {
+          "x": 0.533,
+          "y": 1
+         },
+         "targetName": "Motor",
+         "vertices": [],
+         "color": {
+          "field": "fl_kuehlung",
+          "fixed": "#5794F2"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Kühlung Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "coolant_c",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 24,
+        "right": 24,
+        "top": 5.328,
+        "bottom": 91.32,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Steuergerät",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Steuergerät"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_steuergeraet",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 9,
+        "right": 66,
+        "top": 11,
+        "bottom": 82.5,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.8,
+          "y": -1
+         },
+         "target": {
+          "x": -0.87,
+          "y": 1
+         },
+         "targetName": "OBD2",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.8,
+          "y": -1
+         },
+         "target": {
+          "x": -0.87,
+          "y": 1
+         },
+         "targetName": "OBD2",
+         "vertices": [],
+         "color": {
+          "field": "fl_obd",
+          "fixed": "#CA95E5"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Lichtmaschine",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Lichtm."
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_lima",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 38,
+        "right": 38,
+        "top": 11,
+        "bottom": 82.5,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": 1,
+          "y": 0
+         },
+         "target": {
+          "x": -1,
+          "y": 0
+         },
+         "targetName": "Starterbatterie",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 1,
+          "y": 0
+         },
+         "target": {
+          "x": -1,
+          "y": 0
+         },
+         "targetName": "Starterbatterie",
+         "vertices": [],
+         "color": {
+          "field": "fl_strom",
+          "fixed": "#FADE2A"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Starterbatterie",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Batterie"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_batterie",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 67,
+        "right": 9,
+        "top": 11,
+        "bottom": 82.5,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": 0.25,
+          "y": -1
+         },
+         "target": {
+          "x": 0,
+          "y": 1
+         },
+         "targetName": "Trennrelais",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0.25,
+          "y": -1
+         },
+         "target": {
+          "x": 0,
+          "y": 1
+         },
+         "targetName": "Trennrelais",
+         "vertices": [],
+         "color": {
+          "field": "fl_strom",
+          "fixed": "#FADE2A"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Starterbatterie Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "battery_v",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 67,
+        "right": 9,
+        "top": 13.86,
+        "bottom": 82.63,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Getriebe",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Getriebe"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_getriebe",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 14,
+        "right": 63,
+        "top": 20.5,
+        "bottom": 72.0,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": -0.4
+         },
+         "target": {
+          "x": 1,
+          "y": 0.1
+         },
+         "targetName": "Rad VL",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": -0.4
+         },
+         "target": {
+          "x": 1,
+          "y": 0.1
+         },
+         "targetName": "Rad VL",
+         "vertices": [],
+         "color": {
+          "field": "fl_antrieb",
+          "fixed": "#73BF69"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0.8,
+          "y": -1
+         },
+         "target": {
+          "x": -1,
+          "y": -0.9
+         },
+         "targetName": "Rad VR",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0.8,
+          "y": -1
+         },
+         "target": {
+          "x": -1,
+          "y": -0.9
+         },
+         "targetName": "Rad VR",
+         "vertices": [],
+         "color": {
+          "field": "fl_antrieb",
+          "fixed": "#73BF69"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Getriebe Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "speed_kmh",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 14,
+        "right": 63,
+        "top": 23.8,
+        "bottom": 72.15,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Motor",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Motor"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_motor",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 42,
+        "right": 28,
+        "top": 20.5,
+        "bottom": 72.0,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.8,
+          "y": -1
+         },
+         "target": {
+          "x": -0.09,
+          "y": 1
+         },
+         "targetName": "Abgas",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.8,
+          "y": -1
+         },
+         "target": {
+          "x": -0.09,
+          "y": 1
+         },
+         "targetName": "Abgas",
+         "vertices": [],
+         "color": {
+          "field": "fl_abgas",
+          "fixed": "#A0A7B4"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": 0
+         },
+         "target": {
+          "x": 1,
+          "y": 0
+         },
+         "targetName": "Getriebe",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": 0
+         },
+         "target": {
+          "x": 1,
+          "y": 0
+         },
+         "targetName": "Getriebe",
+         "vertices": [],
+         "color": {
+          "field": "fl_antrieb",
+          "fixed": "#73BF69"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.47,
+          "y": 1
+         },
+         "target": {
+          "x": 0,
+          "y": -1
+         },
+         "targetName": "Lichtmaschine",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.47,
+          "y": 1
+         },
+         "target": {
+          "x": 0,
+          "y": -1
+         },
+         "targetName": "Lichtmaschine",
+         "vertices": [],
+         "color": {
+          "field": "fl_lima",
+          "fixed": "#73BF69"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.93,
+          "y": 1
+         },
+         "target": {
+          "x": 1,
+          "y": -0.6
+         },
+         "targetName": "Steuergerät",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.93,
+          "y": 1
+         },
+         "target": {
+          "x": 1,
+          "y": -0.6
+         },
+         "targetName": "Steuergerät",
+         "vertices": [],
+         "color": {
+          "field": "fl_obd",
+          "fixed": "#CA95E5"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Motor Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "rpm",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 42,
+        "right": 28,
+        "top": 23.8,
+        "bottom": 72.15,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "OBD2",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "OBD2"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_obd",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 10,
+        "right": 67,
+        "top": 33.5,
+        "bottom": 60.0,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": 0,
+          "y": -1
+         },
+         "target": {
+          "x": -0.2,
+          "y": 1
+         },
+         "targetName": "Raspberry Pi",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0,
+          "y": -1
+         },
+         "target": {
+          "x": -0.2,
+          "y": 1
+         },
+         "targetName": "Raspberry Pi",
+         "vertices": [],
+         "color": {
+          "field": "fl_obd",
+          "fixed": "#CA95E5"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "OBD2 Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "obd_age",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 10,
+        "right": 67,
+        "top": 36.36,
+        "bottom": 60.13,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "GPS",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "GPS"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_gps",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 48,
+        "right": 33.5,
+        "top": 33.5,
+        "bottom": 60.0,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": -0.6
+         },
+         "target": {
+          "x": 1,
+          "y": 0.3
+         },
+         "targetName": "Raspberry Pi",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": -0.6
+         },
+         "target": {
+          "x": 1,
+          "y": 0.3
+         },
+         "targetName": "Raspberry Pi",
+         "vertices": [],
+         "color": {
+          "field": "fl_gps",
+          "fixed": "#CA95E5"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "GPS Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "gps_age",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 48,
+        "right": 33.5,
+        "top": 36.36,
+        "bottom": 60.13,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Raspberry Pi",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Raspberry Pi"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_pi",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 10,
+        "right": 61,
+        "top": 43,
+        "bottom": 50.5,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Raspberry Pi Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "srv_age",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 10,
+        "right": 61,
+        "top": 45.86,
+        "bottom": 50.63,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Trennrelais",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Laderelais"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_ohne",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 72,
+        "right": 8,
+        "top": 43,
+        "bottom": 51.5,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": 0
+         },
+         "target": {
+          "x": 1,
+          "y": 0
+         },
+         "targetName": "Zweitbatterie",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": 0
+         },
+         "target": {
+          "x": 1,
+          "y": 0
+         },
+         "targetName": "Zweitbatterie",
+         "vertices": [],
+         "color": {
+          "field": "fl_strom",
+          "fixed": "#FADE2A"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Zweitbatterie",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Zweitbatterie"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_ohne",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 15.5,
+        "right": 59.5,
+        "top": 53.5,
+        "bottom": 40.5,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": 0,
+          "y": 1
+         },
+         "target": {
+          "x": 0.24,
+          "y": -1
+         },
+         "targetName": "Raspberry Pi",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0,
+          "y": 1
+         },
+         "target": {
+          "x": 0.24,
+          "y": -1
+         },
+         "targetName": "Raspberry Pi",
+         "vertices": [],
+         "color": {
+          "field": "fl_strom_pi",
+          "fixed": "#FADE2A"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0,
+          "y": -1
+         },
+         "target": {
+          "x": 0.37,
+          "y": 1
+         },
+         "targetName": "Standheizung",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Standheizung",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Standheizung"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_ohne",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 9.5,
+        "right": 63.5,
+        "top": 62.5,
+        "bottom": 31.5,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Tank",
+       "config": {
+        "align": "center",
+        "valign": "top",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Tank"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_tank",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 58,
+        "right": 9,
+        "top": 58.5,
+        "bottom": 33.5,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.333,
+          "y": 1
+         },
+         "target": {
+          "x": 0.8,
+          "y": -1
+         },
+         "targetName": "Motor",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -0.333,
+          "y": 1
+         },
+         "target": {
+          "x": 0.8,
+          "y": -1
+         },
+         "targetName": "Motor",
+         "vertices": [],
+         "color": {
+          "field": "fl_kraftstoff",
+          "fixed": "#FF9830"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": -1,
+          "y": -0.7
+         },
+         "target": {
+          "x": 1,
+          "y": 0.1
+         },
+         "targetName": "Standheizung",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Tank Wert",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 14,
+        "text": {
+         "mode": "field",
+         "field": "fuel_pct",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 58,
+        "right": 9,
+        "top": 62.02,
+        "bottom": 33.66,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "rectangle",
+       "name": "Abgas",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 12,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Abgas / DPF"
+        }
+       },
+       "background": {
+        "color": {
+         "field": "st_abgas",
+         "fixed": "#454C57"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "width": 1,
+        "radius": 6
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 35,
+        "right": 43,
+        "top": 70,
+        "bottom": 24,
+        "rotation": 0
+       },
+       "connections": [
+        {
+         "path": "straight",
+         "source": {
+          "x": 0,
+          "y": -1
+         },
+         "target": {
+          "x": 0,
+          "y": 1
+         },
+         "targetName": "Endrohr",
+         "vertices": [],
+         "color": {
+          "fixed": "#6B7380"
+         },
+         "size": {
+          "fixed": 1,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "none"
+         },
+         "lineStyle": {
+          "style": "solid",
+          "animate": false
+         }
+        },
+        {
+         "path": "straight",
+         "source": {
+          "x": 0,
+          "y": -1
+         },
+         "target": {
+          "x": 0,
+          "y": 1
+         },
+         "targetName": "Endrohr",
+         "vertices": [],
+         "color": {
+          "field": "fl_abgas",
+          "fixed": "#A0A7B4"
+         },
+         "size": {
+          "fixed": 3,
+          "min": 1,
+          "max": 10
+         },
+         "direction": {
+          "mode": "fixed",
+          "fixed": "forward"
+         },
+         "lineStyle": {
+          "style": "dashed",
+          "animate": true
+         }
+        }
+       ],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Endrohr",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "size": 10,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Auspuff"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 37,
+        "right": 45,
+        "top": 81,
+        "bottom": 16,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Quelle",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFB357"
+        },
+        "size": 13,
+        "text": {
+         "mode": "field",
+         "field": "quelle",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 58,
+        "right": 9,
+        "top": 70.5,
+        "bottom": 26.0,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Codes Titel",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "size": 10,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Fehlercodes"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 60,
+        "right": 9,
+        "top": 78,
+        "bottom": 19.4,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Codes",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 13,
+        "text": {
+         "mode": "field",
+         "field": "codes",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 60,
+        "right": 9,
+        "top": 80.6,
+        "bottom": 15.8,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Anomalie Titel",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#C8CDD6"
+        },
+        "size": 10,
+        "text": {
+         "mode": "fixed",
+         "fixed": "Anomalie"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 9,
+        "right": 64,
+        "top": 78,
+        "bottom": 19.4,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "metric-value",
+       "name": "Anomalie",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FFFFFF"
+        },
+        "size": 13,
+        "text": {
+         "mode": "field",
+         "field": "anomalie",
+         "fixed": ""
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 9,
+        "right": 64,
+        "top": 80.6,
+        "bottom": 15.8,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Legende Kraftstoff",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FF9830"
+        },
+        "size": 11,
+        "text": {
+         "mode": "fixed",
+         "fixed": "■ Kraftstoff"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 8,
+        "right": 64,
+        "top": 92.4,
+        "bottom": 4.6,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Legende Strom",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#FADE2A"
+        },
+        "size": 11,
+        "text": {
+         "mode": "fixed",
+         "fixed": "■ Strom"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 36,
+        "right": 36,
+        "top": 92.4,
+        "bottom": 4.6,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Legende Kühlung",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#5794F2"
+        },
+        "size": 11,
+        "text": {
+         "mode": "fixed",
+         "fixed": "■ Kühlung"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 64,
+        "right": 8,
+        "top": 92.4,
+        "bottom": 4.6,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Legende Antrieb",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#73BF69"
+        },
+        "size": 11,
+        "text": {
+         "mode": "fixed",
+         "fixed": "■ Antrieb"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 8,
+        "right": 64,
+        "top": 95.80000000000001,
+        "bottom": 1.2,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Legende Abgas",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#A0A7B4"
+        },
+        "size": 11,
+        "text": {
+         "mode": "fixed",
+         "fixed": "■ Abgas"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 36,
+        "right": 36,
+        "top": 95.80000000000001,
+        "bottom": 1.2,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      },
+      {
+       "type": "text",
+       "name": "Legende Daten",
+       "config": {
+        "align": "center",
+        "valign": "middle",
+        "color": {
+         "fixed": "#CA95E5"
+        },
+        "size": 11,
+        "text": {
+         "mode": "fixed",
+         "fixed": "■ Daten"
+        }
+       },
+       "background": {
+        "color": {
+         "fixed": "transparent"
+        }
+       },
+       "border": {
+        "color": {
+         "fixed": "transparent"
+        },
+        "width": 0,
+        "radius": 0
+       },
+       "constraint": {
+        "horizontal": "scale",
+        "vertical": "scale"
+       },
+       "placement": {
+        "left": 64,
+        "right": 8,
+        "top": 95.80000000000001,
+        "bottom": 1.2,
+        "rotation": 0
+       },
+       "connections": [],
+       "links": []
+      }
+     ]
+    }
+   },
+   "description": "Schematisch, nicht maßstäblich. Rot = gespeicherter Fehlercode oder Grenzwert überschritten. Die Zuordnung der Codes zu Bauteilen ist nur ungefähr. Bewegte Linien = Fluss aktiv.",
+   "pluginVersion": "12.3.0"
+  },
+  {
+   "id": 6,
+   "type": "geomap",
+   "title": "Route",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_TWIN}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 15
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT $__timeGroup(ts,$__interval) AS \"time\", avg(lat) AS lat, avg(lon) AS lon, avg(alt_m) AS alt_m, max(speed_kmh) AS speed_kmh FROM telemetry WHERE $__timeFilter(ts) AND source = 'gps' AND lat IS NOT NULL GROUP BY 1 ORDER BY 1"
+    },
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "B",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT ts AS \"time\", lat, lon, alt_m FROM telemetry WHERE source = 'gps' AND lat IS NOT NULL ORDER BY ts DESC LIMIT 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "view": {
+     "id": "fit",
+     "allLayers": true,
+     "lat": 48.14,
+     "lon": 11.58,
+     "zoom": 15,
+     "padding": 10
+    },
+    "controls": {
+     "showZoom": true,
+     "mouseWheelZoom": false,
+     "showAttribution": true
+    },
+    "tooltip": {
+     "mode": "details"
+    },
+    "basemap": {
+     "type": "osm-standard",
+     "name": "Karte",
+     "config": {}
+    },
+    "layers": [
+     {
+      "type": "route",
+      "name": "Strecke",
+      "tooltip": false,
+      "filterData": {
+       "id": "byRefId",
+       "options": "A"
+      },
+      "location": {
+       "mode": "coords",
+       "latitude": "lat",
+       "longitude": "lon"
+      },
+      "config": {
+       "arrow": 0,
+       "style": {
+        "color": {
+         "fixed": "blue"
+        },
+        "lineWidth": 4,
+        "opacity": 0.8
+       }
+      }
+     },
+     {
+      "type": "markers",
+      "name": "Letzte Position",
+      "tooltip": true,
+      "filterData": {
+       "id": "byRefId",
+       "options": "B"
+      },
+      "location": {
+       "mode": "coords",
+       "latitude": "lat",
+       "longitude": "lon"
+      },
+      "config": {
+       "showLegend": false,
+       "style": {
+        "color": {
+         "fixed": "red"
+        },
+        "opacity": 0.9,
+        "size": {
+         "fixed": 9,
+         "min": 2,
+         "max": 15
+        },
+        "symbol": {
+         "mode": "fixed",
+         "fixed": "img/icons/marker/circle.svg"
+        }
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": 7,
+   "type": "table",
+   "title": "Fehlercodes",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "${DS_TWIN}"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 19,
+    "w": 12,
+    "h": 9
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "refId": "A",
+     "format": "table",
+     "rawQuery": true,
+     "editorMode": "code",
+     "rawSql": "SELECT c->>'code' AS \"Code\", c->>'description' AS \"Beschreibung\", d.source AS \"Quelle\", min(d.ts) AS \"Zuerst\", max(d.ts) AS \"Zuletzt\", count(*) AS \"Anzahl\" FROM diagnostics d CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(d.codes) = 'array' THEN d.codes ELSE '[]'::jsonb END) c WHERE $__timeFilter(d.ts) GROUP BY 1, 2, 3 ORDER BY 5 DESC"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   },
+   "options": {
+    "showHeader": true
+   }
+  },
+  {
+   "type": "row",
+   "title": "Fahrten und Positionen",
+   "collapsed": true,
+   "gridPos": {
+    "x": 0,
+    "y": 28,
+    "w": 24,
+    "h": 1
+   },
+   "panels": [
+    {
+     "id": 9,
+     "type": "table",
+     "title": "Fahrten",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 29,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "table",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "WITH p AS (\n  SELECT ts, lat, lon, speed_kmh, lag(ts) OVER w AS pts, lag(lat) OVER w AS plat, lag(lon) OVER w AS plon\n  FROM telemetry WHERE $__timeFilter(ts) AND source = 'gps' AND lat IS NOT NULL AND speed_kmh > 5\n  WINDOW w AS (ORDER BY ts)\n), g AS (\n  SELECT *, count(*) FILTER (WHERE pts IS NULL OR ts - pts > interval '10 minutes') OVER (ORDER BY ts) AS trip FROM p\n), d AS (\n  SELECT *, CASE WHEN ts - pts <= interval '10 minutes' THEN 12742 * asin(sqrt(least(1, power(sin(radians(lat - plat) / 2), 2) + cos(radians(plat)) * cos(radians(lat)) * power(sin(radians(lon - plon) / 2), 2)))) ELSE 0 END AS km FROM g\n)\nSELECT min(ts) AS \"Start\", max(ts) AS \"Ende\", extract(epoch FROM max(ts) - min(ts))::int AS \"Dauer\", sum(km) AS \"Strecke\", max(speed_kmh) AS \"Höchsttempo\"\nFROM d GROUP BY trip HAVING sum(km) > 0.3 ORDER BY 1 DESC"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": [
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Dauer"
+        },
+        "properties": [
+         {
+          "id": "unit",
+          "value": "dthms"
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Strecke"
+        },
+        "properties": [
+         {
+          "id": "unit",
+          "value": "lengthkm"
+         },
+         {
+          "id": "decimals",
+          "value": 1
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Höchsttempo"
+        },
+        "properties": [
+         {
+          "id": "unit",
+          "value": "velocitykmh"
+         },
+         {
+          "id": "decimals",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     "options": {
+      "showHeader": true
+     },
+     "description": "Neue Fahrt nach mehr als 10 Minuten Stillstand."
+    },
+    {
+     "id": 10,
+     "type": "table",
+     "title": "Positionen (pro Minute)",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 12,
+      "y": 29,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "table",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT date_trunc('minute', ts) AS \"Zeit\", avg(lat) AS \"Breite\", avg(lon) AS \"Länge\", avg(alt_m) AS \"Höhe\", max(speed_kmh) AS \"Tempo\"\nFROM telemetry WHERE $__timeFilter(ts) AND source = 'gps' AND lat IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT 1000"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {},
+      "overrides": [
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Breite"
+        },
+        "properties": [
+         {
+          "id": "decimals",
+          "value": 5
+         },
+         {
+          "id": "links",
+          "value": [
+           {
+            "title": "In Karte öffnen",
+            "url": "https://www.openstreetmap.org/?mlat=${__data.fields[1].numeric}&mlon=${__data.fields[2].numeric}#map=16/${__data.fields[1].numeric}/${__data.fields[2].numeric}",
+            "targetBlank": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Länge"
+        },
+        "properties": [
+         {
+          "id": "decimals",
+          "value": 5
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Höhe"
+        },
+        "properties": [
+         {
+          "id": "unit",
+          "value": "lengthm"
+         },
+         {
+          "id": "decimals",
+          "value": 0
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Tempo"
+        },
+        "properties": [
+         {
+          "id": "unit",
+          "value": "velocitykmh"
+         },
+         {
+          "id": "decimals",
+          "value": 0
+         }
+        ]
+       }
+      ]
+     },
+     "options": {
+      "showHeader": true
+     }
+    }
+   ],
+   "id": 8
+  },
+  {
+   "type": "row",
+   "title": "Verläufe",
+   "collapsed": true,
+   "gridPos": {
+    "x": 0,
+    "y": 29,
+    "w": 24,
+    "h": 1
+   },
+   "panels": [
+    {
+     "id": 12,
+     "type": "timeseries",
+     "title": "Geschwindigkeit und Drehzahl",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 30,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(speed_kmh) AS \"Geschwindigkeit\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' GROUP BY 1 ORDER BY 1"
+      },
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "B",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(rpm) AS \"Drehzahl\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 10,
+        "showPoints": "never",
+        "spanNulls": 120000
+       },
+       "unit": "velocitykmh",
+       "min": 0
+      },
+      "overrides": [
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Drehzahl"
+        },
+        "properties": [
+         {
+          "id": "unit",
+          "value": "rotrpm"
+         },
+         {
+          "id": "custom.axisPlacement",
+          "value": "right"
+         }
+        ]
+       }
+      ]
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    },
+    {
+     "id": 13,
+     "type": "timeseries",
+     "title": "Kühlmitteltemperatur",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 12,
+      "y": 30,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(coolant_c) AS \"Kühlmittel\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 10,
+        "showPoints": "never",
+        "spanNulls": 120000
+       },
+       "unit": "celsius"
+      },
+      "overrides": []
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    },
+    {
+     "id": 14,
+     "type": "timeseries",
+     "title": "Batteriespannung",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 39,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(battery_v) AS \"Batterie\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 10,
+        "showPoints": "never",
+        "spanNulls": 120000
+       },
+       "unit": "volt",
+       "decimals": 1
+      },
+      "overrides": []
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    },
+    {
+     "id": 15,
+     "type": "timeseries",
+     "title": "Tankfüllstand",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 12,
+      "y": 39,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(fuel_pct) AS \"Tank\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 10,
+        "showPoints": "never",
+        "spanNulls": 120000
+       },
+       "unit": "percent",
+       "min": 0,
+       "max": 100
+      },
+      "overrides": []
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    }
+   ],
+   "id": 11
+  },
+  {
+   "type": "row",
+   "title": "Autoencoder (Anomalien)",
+   "collapsed": true,
+   "gridPos": {
+    "x": 0,
+    "y": 30,
+    "w": 24,
+    "h": 1
+   },
+   "panels": [
+    {
+     "id": 17,
+     "type": "gauge",
+     "title": "Trainingsdaten (echte Fahrten)",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 31,
+      "w": 6,
+      "h": 6
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "table",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT count(*) * 30 / 3600.0 AS \"Stunden\" FROM (SELECT 1 FROM telemetry WHERE source = 'obd' AND rpm IS NOT NULL GROUP BY floor(extract(epoch FROM ts) / 30) HAVING count(*) >= 3 AND min(rpm) > 300) w"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "unit": "h",
+       "min": 0,
+       "max": 10,
+       "decimals": 1,
+       "thresholds": {
+        "mode": "absolute",
+        "steps": [
+         {
+          "color": "orange",
+          "value": null
+         },
+         {
+          "color": "green",
+          "value": 10
+         }
+        ]
+       }
+      },
+      "overrides": []
+     },
+     "options": {
+      "reduceOptions": {
+       "calcs": [
+        "lastNotNull"
+       ],
+       "fields": "",
+       "values": false
+      },
+      "showThresholdLabels": false,
+      "showThresholdMarkers": true
+     },
+     "description": "Stunden mit laufendem Motor aus echten OBD2-Daten. Ab 10 Stunden kann trainiert werden."
+    },
+    {
+     "id": 18,
+     "type": "stat",
+     "title": "Aktives Modell",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 6,
+      "y": 31,
+      "w": 6,
+      "h": 6
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "table",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT coalesce((SELECT 'Nr. ' || id || ', ' || round(hours::numeric, 1) || ' h' || CASE WHEN source = 'synthetic' THEN ' (Testdaten)' ELSE '' END FROM anomaly_model WHERE active AND source = '${source}'), 'noch keins') AS \"Modell\""
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "color": {
+        "mode": "fixed",
+        "fixedColor": "text"
+       }
+      },
+      "overrides": []
+     },
+     "options": {
+      "reduceOptions": {
+       "calcs": [
+        "lastNotNull"
+       ],
+       "fields": "/.*/",
+       "values": false
+      },
+      "colorMode": "value",
+      "graphMode": "none",
+      "textMode": "value",
+      "justifyMode": "center"
+     }
+    },
+    {
+     "id": 19,
+     "type": "stat",
+     "title": "Alarme im Zeitraum",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 12,
+      "y": 31,
+      "w": 6,
+      "h": 6
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "table",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "WITH x AS (\n  SELECT ts, signal, score, actual, expected, CASE WHEN lag(ts) OVER w IS NULL OR ts - lag(ts) OVER w > interval '2 minutes' THEN 1 ELSE 0 END AS neu\n  FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND alarm WINDOW w AS (PARTITION BY signal ORDER BY ts)\n), y AS (SELECT *, sum(neu) OVER (PARTITION BY signal ORDER BY ts) AS nr FROM x)\nSELECT count(DISTINCT (signal, nr)) AS \"Alarme\" FROM y"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "thresholds": {
+        "mode": "absolute",
+        "steps": [
+         {
+          "color": "green",
+          "value": null
+         },
+         {
+          "color": "orange",
+          "value": 1
+         }
+        ]
+       }
+      },
+      "overrides": []
+     },
+     "options": {
+      "reduceOptions": {
+       "calcs": [
+        "lastNotNull"
+       ],
+       "fields": "",
+       "values": false
+      },
+      "colorMode": "value",
+      "graphMode": "none",
+      "textMode": "value",
+      "justifyMode": "center"
+     }
+    },
+    {
+     "id": 20,
+     "type": "stat",
+     "title": "Höchste Abweichung",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 18,
+      "y": 31,
+      "w": 6,
+      "h": 6
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "table",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT max(score) AS \"Abweichung\" FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}'"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "decimals": 2,
+       "noValue": "–",
+       "thresholds": {
+        "mode": "absolute",
+        "steps": [
+         {
+          "color": "green",
+          "value": null
+         },
+         {
+          "color": "orange",
+          "value": 1
+         },
+         {
+          "color": "red",
+          "value": 2
+         }
+        ]
+       }
+      },
+      "overrides": []
+     },
+     "options": {
+      "reduceOptions": {
+       "calcs": [
+        "lastNotNull"
+       ],
+       "fields": "",
+       "values": false
+      },
+      "colorMode": "value",
+      "graphMode": "none",
+      "textMode": "value",
+      "justifyMode": "center"
+     },
+     "description": "Ab 1,0 auffällig."
+    },
+    {
+     "id": 21,
+     "type": "timeseries",
+     "title": "Abweichung je Signal",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 37,
+      "w": 24,
+      "h": 10
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT ts AS \"time\", CASE signal WHEN 'rpm' THEN 'Drehzahl' WHEN 'speed_kmh' THEN 'Geschwindigkeit' WHEN 'coolant_c' THEN 'Kühlmittel' WHEN 'battery_v' THEN 'Batteriespannung' ELSE signal END AS metric, score AS value FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "min": 0,
+       "decimals": 1,
+       "noValue": "Noch kein trainiertes Modell. Die Kurven erscheinen nach dem Training.",
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 0,
+        "showPoints": "never",
+        "spanNulls": 120000,
+        "axisSoftMax": 2,
+        "thresholdsStyle": {
+         "mode": "dashed+area"
+        }
+       },
+       "color": {
+        "mode": "palette-classic"
+       },
+       "thresholds": {
+        "mode": "absolute",
+        "steps": [
+         {
+          "color": "transparent",
+          "value": null
+         },
+         {
+          "color": "red",
+          "value": 1
+         }
+        ]
+       }
+      },
+      "overrides": []
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     },
+     "description": "Gestrichelte Linie = Schwelle. Alarm erst, wenn mindestens 6 der letzten 10 Fenster (5 Minuten) darüber liegen."
+    },
+    {
+     "id": 22,
+     "type": "timeseries",
+     "title": "Drehzahl",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 47,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(rpm) AS \"Gemessen\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' AND rpm IS NOT NULL GROUP BY 1 ORDER BY 1"
+      },
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "B",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(expected) AS \"Erwartet\" FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND signal = 'rpm' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "unit": "rotrpm",
+       "decimals": 0,
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 0,
+        "showPoints": "never",
+        "spanNulls": 120000
+       }
+      },
+      "overrides": [
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Gemessen"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "blue"
+          }
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Erwartet"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "orange"
+          }
+         },
+         {
+          "id": "custom.lineStyle",
+          "value": {
+           "fill": "dash",
+           "dash": [
+            8,
+            6
+           ]
+          }
+         }
+        ]
+       }
+      ]
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    },
+    {
+     "id": 23,
+     "type": "timeseries",
+     "title": "Geschwindigkeit",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 12,
+      "y": 47,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(speed_kmh) AS \"Gemessen\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' AND speed_kmh IS NOT NULL GROUP BY 1 ORDER BY 1"
+      },
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "B",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(expected) AS \"Erwartet\" FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND signal = 'speed_kmh' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "unit": "velocitykmh",
+       "decimals": 0,
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 0,
+        "showPoints": "never",
+        "spanNulls": 120000
+       }
+      },
+      "overrides": [
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Gemessen"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "blue"
+          }
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Erwartet"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "orange"
+          }
+         },
+         {
+          "id": "custom.lineStyle",
+          "value": {
+           "fill": "dash",
+           "dash": [
+            8,
+            6
+           ]
+          }
+         }
+        ]
+       }
+      ]
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    },
+    {
+     "id": 24,
+     "type": "timeseries",
+     "title": "Kühlmittel",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 56,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(coolant_c) AS \"Gemessen\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' AND coolant_c IS NOT NULL GROUP BY 1 ORDER BY 1"
+      },
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "B",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(expected) AS \"Erwartet\" FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND signal = 'coolant_c' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "unit": "celsius",
+       "decimals": 0,
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 0,
+        "showPoints": "never",
+        "spanNulls": 120000
+       }
+      },
+      "overrides": [
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Gemessen"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "blue"
+          }
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Erwartet"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "orange"
+          }
+         },
+         {
+          "id": "custom.lineStyle",
+          "value": {
+           "fill": "dash",
+           "dash": [
+            8,
+            6
+           ]
+          }
+         }
+        ]
+       }
+      ]
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    },
+    {
+     "id": 25,
+     "type": "timeseries",
+     "title": "Batteriespannung",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 12,
+      "y": 56,
+      "w": 12,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(battery_v) AS \"Gemessen\" FROM telemetry WHERE $__timeFilter(ts) AND source = '${source}' AND battery_v IS NOT NULL GROUP BY 1 ORDER BY 1"
+      },
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "B",
+       "format": "time_series",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "SELECT $__timeGroupAlias(ts,$__interval), avg(expected) AS \"Erwartet\" FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND signal = 'battery_v' GROUP BY 1 ORDER BY 1"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "unit": "volt",
+       "decimals": 1,
+       "custom": {
+        "drawStyle": "line",
+        "lineWidth": 2,
+        "fillOpacity": 0,
+        "showPoints": "never",
+        "spanNulls": 120000
+       }
+      },
+      "overrides": [
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Gemessen"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "blue"
+          }
+         }
+        ]
+       },
+       {
+        "matcher": {
+         "id": "byName",
+         "options": "Erwartet"
+        },
+        "properties": [
+         {
+          "id": "color",
+          "value": {
+           "mode": "fixed",
+           "fixedColor": "orange"
+          }
+         },
+         {
+          "id": "custom.lineStyle",
+          "value": {
+           "fill": "dash",
+           "dash": [
+            8,
+            6
+           ]
+          }
+         }
+        ]
+       }
+      ]
+     },
+     "options": {
+      "legend": {
+       "displayMode": "list",
+       "placement": "bottom",
+       "showLegend": true
+      },
+      "tooltip": {
+       "mode": "multi",
+       "sort": "none"
+      }
+     }
+    },
+    {
+     "id": 26,
+     "type": "table",
+     "title": "Alarme",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "${DS_TWIN}"
+     },
+     "gridPos": {
+      "x": 0,
+      "y": 65,
+      "w": 24,
+      "h": 9
+     },
+     "targets": [
+      {
+       "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${DS_TWIN}"
+       },
+       "refId": "A",
+       "format": "table",
+       "rawQuery": true,
+       "editorMode": "code",
+       "rawSql": "WITH x AS (\n  SELECT ts, signal, score, actual, expected, CASE WHEN lag(ts) OVER w IS NULL OR ts - lag(ts) OVER w > interval '2 minutes' THEN 1 ELSE 0 END AS neu\n  FROM anomaly WHERE $__timeFilter(ts) AND source = '${source}' AND alarm WINDOW w AS (PARTITION BY signal ORDER BY ts)\n), y AS (SELECT *, sum(neu) OVER (PARTITION BY signal ORDER BY ts) AS nr FROM x)\nSELECT min(ts) AS \"Beginn\", max(ts) AS \"Ende\", CASE signal WHEN 'rpm' THEN 'Drehzahl' WHEN 'speed_kmh' THEN 'Geschwindigkeit' WHEN 'coolant_c' THEN 'Kühlmittel' WHEN 'battery_v' THEN 'Batteriespannung' ELSE signal END AS \"Signal\", max(score) AS \"Höchste Abweichung\", avg(actual) AS \"Gemessen\", avg(expected) AS \"Erwartet\" FROM y GROUP BY signal, nr ORDER BY 1 DESC LIMIT 200"
+      }
+     ],
+     "fieldConfig": {
+      "defaults": {
+       "decimals": 1,
+       "noValue": "Keine Alarme"
+      },
+      "overrides": []
+     },
+     "options": {
+      "showHeader": true
+     },
+     "description": "Schlagen mehrere Signale gleichzeitig an, ist das mit der höchsten Abweichung meist das betroffene."
+    }
+   ],
+   "id": 16
+  }
+ ]
+}

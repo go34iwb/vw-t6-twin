@@ -69,7 +69,7 @@
     pi: {
       name: 'Raspberry Pi 3B+ (Alt: Zero 2 W/WH)', type: 'Onboard-Rechner',
       status: 'planned', source: 'bom',
-      description: 'Hauptrechner der Fahrzeugseite (BOM #1, Spec 5 V/2,5 A, ~1,3 W idle). Läuft hier: collector.py (Erfassung), sync.py (Übertragung), power_watch.py (Versorgungswächter). 3B+ gewählt wegen Verfügbarkeit; Zero 2 W/WH wäre softwareseitig identisch (gleiche 40-Pin-HAT-Pins). Gerät ist noch nicht eingebaut.',
+      description: 'Hauptrechner der Fahrzeugseite (BOM #1, Spec 5 V/2,5 A, ~1,3 W idle). Läuft hier: collector.py (Erfassung), sync.py (Übertragung). 3B+ gewählt wegen Verfügbarkeit; Zero 2 W/WH wäre softwareseitig identisch (gleiche 40-Pin-HAT-Pins). Gerät ist noch nicht eingebaut.',
       interfaces: ['USB (OBD-Adapter, Upgrade-Pfad)', 'I2C (ADS1115)', 'WiFi 2,4/5 GHz (sync)'],
       protocols: ['UART', 'I2C', 'SSH/rsync über Tailscale', 'WiFi', 'Bluetooth (SPP)'],
       inputs: 'OBD-Zeilen (BT), Batteriespannung (I2C/ADC)',
@@ -580,8 +580,7 @@
           html('h3', { class: 'sys-h3', text: 'Monitoringschleife (Konzept)' }),
           html('div', { class: 'sys-powerchain' },
             step('Spannungsteiler 100k/22k → ADS1115', 'I2C, 16-bit · Faktor 5,545 · alle 5 s ausgelesen', 'planned'),
-            step('power_watch.py', '< 12,0 V für 30 s → kontrolliertes Herunterfahren (shutdown -h)', 'implemented'),
-            step('Unterspannungs-Relais (Kemo M148)', 'Cut-off ~12,0 V · letzte Stufe, falls die GPIO-Logik versagt', 'planned'))),
+            step('Unterspannungs-Relais (Kemo M148)', 'Cut-off ~12,0 V · letzte Stufe, falls die GPIO-Logik versagt', 'planned')),
         html('div', { class: 'sys-panel-box' },
           html('h3', { class: 'sys-h3', text: 'Anforderungen & aktueller Stand' }),
           html('ul', { class: 'sys-powerreqs' },
