@@ -6,13 +6,13 @@
 [VW T6]                                    [Zuhause, Proxmox auf Intel NUC]
 
 USB-GPS ──► gpsd ──┬─► collector.py        twin-server (CT 200)
-                   └─► chrony (Uhrzeit)     ├─ incoming/telemetry.db
-OBD-II ──────────────► collector.py         ├─ twin-ingest  (alle 5 min) ─► PostgreSQL 15
+                   └─► chrony (Uhrzeit)     ├─ twin-receive (bei jeder Übertragung)
+OBD-II ──────────────► collector.py         │     └─► PostgreSQL 15
                         │                   ├─ twin-anomaly (alle 5 min) ─► Tabelle anomaly
                         ▼                   └─ twin-export  (ausgeschaltet)
                    SQLite (WAL)                      │
                         │                            ▼
-                     sync.py ──rsync/SSH──►  Grafana (eigener Container, nur lesend)
+                     sync.py ──neue Zeilen/SSH──►  Grafana (eigener Container, nur lesend)
                      (jede Minute)
 ```
 
@@ -28,7 +28,7 @@ OBD-II ──────────────► collector.py         ├─
 | Export auf die öffentliche Webseite | ausgeschaltet, `export_json.py` liest noch SQLite |
 | Aufbewahrung (Rohdaten 90 Tage) | geplant |
 | Automatische Datensicherung | geplant |
-| Übertragung unterwegs über Tailscale | geplant |
+| Übertragung über Tailscale, auch per Handy-Hotspot | getestet |
 
 ## Raspberry Pi
 
@@ -39,7 +39,7 @@ OBD-II ──────────────► collector.py         ├─
 - Gespeicherte Fehlercodes alle 60 s, ausschließlich lesend.
 - GPS alle 10 s, aber nur mit Empfang. Ohne Empfang entsteht keine Zeile.
 
-**`sync.py`** (`sync.timer`, jede Minute) schreibt den WAL-Puffer in die Datenbankdatei und überträgt sie per `rsync` über SSH. Ohne Verbindung bleiben die Daten auf dem Pi und werden später nachgeholt.
+**`sync.py`** (`sync.timer`, jede Minute) schickt nur die Zeilen, die seit der letzten bestätigten Übertragung dazugekommen sind. Ohne Verbindung bleiben die Daten auf dem Pi und werden später nachgeholt. Bestätigte Zeilen löscht der Pi nach 14 Tagen.
 
 **`ignition_watch.py`** überwacht GPIO3. Bleibt die Zündung 60 s aus, stoppt es die Aufzeichnung, überträgt ein letztes Mal und fährt den Pi herunter.
 
@@ -55,7 +55,7 @@ PostgreSQL 15, Datenbank `twin`, Zeitzone UTC. Verbindliches Schema: [`server/sc
 |---|---|
 | `telemetry` | Messwerte und Positionen, Schlüssel `(source, ts)` |
 | `diagnostics` | Fehlercodes und Motorkontrollleuchte |
-| `ingest_state` | wie weit der Import ist |
+| `ingest_state` | Stand des Imports von Hand |
 | `anomaly_model` | trainierte Modelle |
 | `anomaly` | Abweichung je Signal, 1,0 ist die Schwelle |
 
@@ -67,7 +67,9 @@ PostgreSQL 15, Datenbank `twin`, Zeitzone UTC. Verbindliches Schema: [`server/sc
 | `synthetic` | simulierte OBD-Werte |
 | `obd` | echte OBD-Werte |
 
-**`ingest.py`** öffnet die Datei vom Pi nur lesend und übernimmt neue Zeilen in einer Transaktion. Ein zweiter Lauf erzeugt keine Dubletten. Wird die Datenbank auf dem Pi neu angelegt, beginnt der Import von vorn, ohne vorhandene Zeilen zu verdoppeln.
+**`receive.py`** nimmt die Zeilen vom Pi an, speichert sie in einer Transaktion und bestätigt erst danach. Doppelt gesendete Zeilen ändern nichts, ungültige werden übersprungen und gezählt.
+
+**`ingest.py`** importiert bei Bedarf von Hand eine vollständige `telemetry.db`.
 
 **`anomaly.py`** sagt jedes Signal aus den übrigen voraus und vergleicht es mit dem gemessenen Wert, jeweils in Fenstern von 30 s bei laufendem Motor. Alarm gibt es, wenn mindestens 6 der letzten 10 Fenster über der Schwelle liegen. Trainiert wird von Hand und nur mit echten Fahrten, damit Fehler nicht als normal gelernt werden.
 

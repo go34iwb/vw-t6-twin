@@ -68,8 +68,8 @@ Key settings:
 | Setting | Meaning |
 |---|---|
 | `TWIN_OBD_SOURCE` | `synthetic` (default) or `elm327` — switch without touching code |
-| `TWIN_REMOTE` | Sync target; LAN address at home, Tailscale IP on the road |
-| `TWIN_SYNC_INTERVAL` | Sync cadence in seconds (default 60) |
+| `TWIN_REMOTE` | Sync target `user@host`; Tailscale address, works at home and on the road |
+| `TWIN_KEEP_DAYS` | Confirmed rows are deleted on the Pi after this many days (default 14) |
 | `TWIN_IGN_DELAY` | Ignition-off → shutdown delay in seconds (default 60) |
 | `TWIN_IGN_DRYRUN` | `1` = log only, no shutdown |
 
@@ -79,7 +79,7 @@ Key settings:
 |---|---|---|
 | `collector.service` | yes | Merges real GPS (gpsd) + switchable OBD into SQLite DB |
 | `sync.timer` | yes | Triggers `sync.service` every 1 min |
-| `sync.service` | — | Pushes `telemetry.db` to the twin server (oneshot) |
+| `sync.service` | — | Sends new rows to the twin server (oneshot) |
 | `ignition_watch.service` | **no** | Ignition watchdog — install only, enable after testing |
 
 The collector service unit name on disk is `collector.service`; systemd exposes
@@ -93,14 +93,21 @@ ignition_watch.service`.
 G-Mouse GPS → gpsd → collector.py ──┐
                                    ├─► /var/lib/twin/telemetry.db (SQLite, WAL)
 synthetic/ELM327 OBD ───────────────┘                                               │
-                                                                                  rsync (1 min)
+                                                                    new rows over SSH (1 min)
                                                                                   ▼
-                                                                        twin-server: /var/lib/twin/incoming/telemetry.db
+                                                                        twin-server: twin-receive.py
                                                                                   │
-                                                                              twin-ingest → PostgreSQL → Grafana, autoencoder
+                                                                              PostgreSQL → Grafana, autoencoder
 ```
 
 Without a GPS fix no GPS rows are written; OBD values are still written.
+
+### Transfer
+
+`sync.py` sends only rows added since the last confirmed transfer. The server
+confirms after its database commit; only then the position (`sync_state` table)
+moves on. Offline is no problem: everything stays on the Pi and follows later,
+up to 100,000 rows per table and run. Confirmed rows are deleted after `TWIN_KEEP_DAYS`.
 
 ## Switching from synthetic to real OBD
 
@@ -144,12 +151,9 @@ sudo systemctl enable --now ignition_watch.service
 - **At home:** `ssh t6-pi` → LAN IP 192.168.68.104 (DHCP reservation on the
   TP-Link router), key-based login for user `clemens`; password login will be
   disabled.
-- **On the road:** planned via Tailscale (not set up yet). Intended steps:
-  1. Install Tailscale on the Pi and the twin server.
-  2. `tailscale up` with an auth key on both sides.
-  3. Change `TWIN_REMOTE` in `/etc/default/vw-t6-twin` to the twin server's
-     Tailscale IP and restart `sync.timer`.
-  4. Test sync over the Tailnet.
+- **On the road:** `t6-pi` is in the Tailnet (`tailscale up --accept-dns=false`,
+  key expiry disabled) and is reachable whenever it has internet, e.g. through a
+  phone hotspot stored in NetworkManager with a lower priority than the home Wi-Fi.
 
 ## Troubleshooting
 

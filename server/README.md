@@ -57,13 +57,13 @@ Restore must use the same settings to avoid encoding mismatches.
 
 ```bash
 # Services active?
-systemctl is-active postgresql twin-ingest.timer
+systemctl is-active postgresql twin-anomaly.timer
 # twin-export.timer is installed but NOT enabled by default.
 # Enable it manually when you are ready to publish:
 #   touch /etc/twin-publish-enabled && systemctl enable --now twin-export.timer
 
-# Ingest ran successfully?
-journalctl -u twin-ingest.service -n 10 --no-pager
+# Newest rows from the Pi?
+sudo -u twin psql -d twin -c "SELECT source, max(ts) FROM telemetry GROUP BY 1"
 
 # Export ran successfully (only if twin-export.timer is enabled)?
 journalctl -u twin-export.service -n 10 --no-pager
@@ -102,26 +102,42 @@ sudo -u twin psql -d twin -f /var/lib/twin/twin_backup_*.sql
 | File | Purpose |
 |---|---|
 | `/etc/postgresql/15/main/conf.d/twin.conf` | PostgreSQL tuning (shared_buffers, work_mem, timezone UTC, max_connections) |
-| `/usr/local/bin/twin-ingest.py` | Merges incoming Pi SQLite DB into master DB |
+| `/usr/local/bin/twin-receive.py` | Stores rows sent by the Pi |
+| `/usr/local/bin/twin-ingest.py` | Imports a complete Pi SQLite DB by hand |
 | `/usr/local/bin/twin-export.py` | Exports master DB to `data/latest.json`, pushes to GitHub Pages |
 | `/etc/systemd/system/twin-ingest.service` | Ingest service (User=twin, oneshot) |
-| `/etc/systemd/system/twin-ingest.timer` | Runs ingest every 5 minutes |
+| `/etc/systemd/system/twin-ingest.timer` | Runs ingest every 5 minutes; installed but **not enabled** |
 | `/etc/systemd/system/twin-export.service` | Export service (User=twin, oneshot) |
 | `/etc/systemd/system/twin-export.timer` | Runs export every 5 minutes; installed but **not enabled** |
 | `/usr/local/bin/twin-anomaly.py` | Anomaly detection (status, train, score) |
 | `/etc/systemd/system/twin-anomaly.service` | Anomaly scoring service (User=twin, oneshot) |
 | `/etc/systemd/system/twin-anomaly.timer` | Runs scoring every 5 minutes |
 | `/var/lib/twin/` | Data directory (owned by twin); the master DB itself is in PostgreSQL |
-| `/var/lib/twin/incoming/` | Incoming Pi sync directory (owned by twin) |
+| `/var/lib/twin/incoming/` | Directory for manual imports (owned by twin) |
 
 ## Data flow
 
 ```text
-Pi (collector) → rsync → /var/lib/twin/incoming/ (twin-server)
-                                      ↓ twin-ingest (every 5 min)
-                    PostgreSQL database "twin"
-                                      ↓ twin-export (disabled)
-                              data/latest.json → gh-pages → GitHub Pages
+Pi (sync.py) ── new rows, gzipped JSON over SSH, every minute ──► twin-receive.py
+                                                                       ↓
+                                                         PostgreSQL database "twin"
+                                                                       ↓ twin-export (disabled)
+                                               data/latest.json → gh-pages → GitHub Pages
+```
+
+`twin-receive.py` stores a transfer in one transaction and confirms it afterwards.
+Repeated rows change nothing. `twin-ingest` is only needed to import a complete
+`telemetry.db` by hand: put it into `/var/lib/twin/incoming/` and start
+`twin-ingest.service`. Its timer is not enabled.
+
+### Restrict the Pi's SSH key
+
+The key on the Pi should only be able to deliver data, in case the Pi is stolen.
+In `authorized_keys` of user `twin`, put this in front of the line ending in
+`t6-pi-sync`:
+
+```text
+restrict,command="/usr/local/bin/twin-receive.py"
 ```
 
 **Note:** `export_json.py` on the twin-server still reads from SQLite (`/var/lib/twin/telemetry.db`). It must be ported to read from PostgreSQL before `twin-export.timer` is enabled for production use.

@@ -8,7 +8,7 @@ Digitaler Zwilling eines VW T6 (Bj. 2017): Ein Raspberry Pi im Bus zeichnet Fahr
 
 ```
 OBD-II (noch simuliert) ─┐
-                         ├─► Raspberry Pi 2 ──rsync──► Twin-Server ──► Grafana (Heimnetz)
+                         ├─► Raspberry Pi 2 ──SSH────► Twin-Server ──► Grafana (Heimnetz)
 USB-GPS ─────────────────┘   SQLite          1 min     PostgreSQL  └─► Autoencoder
 ```
 
