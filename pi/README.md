@@ -26,10 +26,10 @@ storage):
 
 ```bash
 git clone --filter=blob:none --no-checkout \
-    --branch pi2-setup https://github.com/go34iwb/vw-t6-twin.git ~/vw-t6-twin
+    --branch main https://github.com/go34iwb/vw-t6-twin.git ~/vw-t6-twin
 cd ~/vw-t6-twin
 git sparse-checkout set pi
-git checkout pi2-setup
+git checkout main
 ```
 
 Then run the bootstrap:
@@ -46,7 +46,7 @@ sudo ./install.sh
 ```bash
 cd ~/vw-t6-twin
 git pull
-git checkout pi2-setup        # if not already on the branch
+git checkout main        # if not already on the branch
 cd pi
 sudo ./install.sh
 ```
@@ -97,10 +97,10 @@ synthetic/ELM327 OBD ───────────────┘           
                                                                                   ▼
                                                                         twin-server: /var/lib/twin/incoming/telemetry.db
                                                                                   │
-                                                                              twin-ingest → master DB → export_json → dashboard
+                                                                              twin-ingest → PostgreSQL → Grafana, autoencoder
 ```
 
-GPS has no fix → `lat`/`lon` are left empty; OBD values are still written.
+Without a GPS fix no GPS rows are written; OBD values are still written.
 
 ## Switching from synthetic to real OBD
 

@@ -1,65 +1,53 @@
 # VW T6 Digital Twin
 
-Digitaler Zwilling eines VW T6 Transporter/Caravelle, Bj. 2017.
+Digitaler Zwilling eines VW T6 (Bj. 2017): Ein Raspberry Pi im Bus zeichnet Fahrzeugdaten und GPS auf, ein Server zu Hause speichert sie, Grafana zeigt sie an, und ein Autoencoder sucht nach Auffälligkeiten.
 
-## Aufbau
+> **Stand:** Die gesamte Strecke läuft im Heimnetz. Die OBD-Werte sind noch **simuliert** (`source = synthetic`), der Pi ist noch nicht im Bus eingebaut.
+
+## Datenfluss
 
 ```
-pi/         Software, die auf dem Raspberry Pi 2 im Bus läuft (Details: pi/README.md)
-server/     Ingest + Export-Skripte für den Intel NUC (Proxmox LXC "twin-server")
-dashboard/  Statisches GitHub-Pages-Dashboard (Chart.js + Leaflet)
-docs/       Architektur, BOM
+OBD-II (noch simuliert) ─┐
+                         ├─► Raspberry Pi 2 ──rsync──► Twin-Server ──► Grafana (Heimnetz)
+USB-GPS ─────────────────┘   SQLite          1 min     PostgreSQL  └─► Autoencoder
 ```
 
-## Quickstart
+## Ordner
 
-1. **Pi (Pi 2) vorbereiten** — siehe `pi/install.sh` und `pi/README.md`
-2. **NUC/LXC einrichten** — siehe `server/install.sh`
-3. **Dashboard** — `dashboard/index.html` wird per `server/export_json.py` mit `data/latest.json` versorgt und nach GitHub Pages gepusht.
+| Ordner | Inhalt |
+|---|---|
+| `pi/` | Software auf dem Raspberry Pi: Aufzeichnung, Übertragung, Zündungserkennung |
+| `server/` | Twin-Server: Import nach PostgreSQL, Datenbankschema, Export |
+| `server/anomaly/` | Autoencoder zur Erkennung von Auffälligkeiten |
+| `grafana/` | Grafana-Dashboard und Anleitung zum Import |
+| `dashboard/` | Öffentliche Webseite (GitHub Pages) |
+| `docs/` | Architektur und Stückliste |
+| `tests/` | Automatische Tests |
 
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/BOM.md](docs/BOM.md)
+## Einrichtung
 
-## Dashboard
+1. **Twin-Server:** [server/README.md](server/README.md)
+2. **Raspberry Pi:** [pi/README.md](pi/README.md)
+3. **Grafana:** [grafana/README.md](grafana/README.md)
+4. **Autoencoder trainieren:** nach mindestens 10 Stunden echter Fahrt, siehe [server/README.md](server/README.md#anomaly-detection)
 
-[Dashboard auf GitHub Pages öffnen](https://go34iwb.github.io/vw-t6-twin/)
+Hintergründe stehen in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), die Hardware in [docs/BOM.md](docs/BOM.md).
 
-- Schwarzes Cockpit mit den Reitern **Cockpit**, **Diagnose**, **Telemetrie**,
-  **System** und **3D-Garage**; Navigation auch per Pfeiltasten und Direktlink
-  (`#cockpit`, `#diagnose`, `#telemetrie`, `#system`, `#garage`).
-- Transparente VW-T6-Caravelle-Draufsicht mit schematischem Frontantrieb und
-  **8 Sitzen (2 + 3 + 3)**: zwei Einzelsitze vorn und zwei nachfolgende 3er-Reihen.
-- Grün pulsierend: Kraftstoffversorgung und Kraftübertragung. Gelb pulsierend:
-  Informationswege von Motor/Steuergerät über OBD-II sowie GPS zum Raspberry Pi und NUC.
-- Rote transparente Pulse zeigen Systeme mit gespeicherten OBD-II-Fehlercodes
-  aus dem letzten Diagnose-Snapshot. Graue Ringe markieren mögliche Diagnosebereiche,
-  nicht bestätigte Fehler. Herstellerabhängige oder nicht eindeutig zuordenbare Codes
-  werden als **unverortet** angezeigt; die Systemzuordnung ist keine Bauteildiagnose.
-- Die 3D-Garage enthält ein eigenständig modelliertes Caravelle-Modell mit acht Sitzen,
-  Röntgenmodus, Perspektiv-/Drauf-/Seitenansicht, Drehen und Zoomen sowie denselben
-  Fluss- und Diagnosezuständen wie die Draufsicht.
-- Beide Flussebenen sind zwischen Cockpit und 3D synchron schaltbar. Die Animation
-  lässt sich pausieren, respektiert reduzierte Bewegung und stoppt im unsichtbaren 3D-Tab.
-- Messwerte, GPS-Karte und 24-Stunden-Verläufe verwenden ausschließlich den letzten
-  JSON-Export. Fehlende Daten werden nicht durch erfundene Messwerte ersetzt.
-  Die Flussanimation ist illustrativ, kein Live-Stream und kein Nachweis einer
-  fahrzeugspezifischen Antriebsausstattung.
-- Die Diagnose unterscheidet erfolgreiche leere Auslesung, fehlende Unterstützung,
-  Auslesefehler und veraltete Snapshots. Es werden nur gespeicherte Standard-OBD-II-DTCs
-  und der MIL-Status gelesen, niemals Fehler gelöscht oder Stellglieder angesteuert.
-  Dies ersetzt keinen vollständigen VW-Steuergeräte-Scan und keine Werkstattprüfung.
+## Datenschutz
 
-Die erweiterte Diagnose-Pipeline muss auch auf Pi und Twin-Server ausgerollt werden;
-ein Dashboard-Push allein aktualisiert diese Geräte nicht. Migration, Datenformat und
-Deployment sind in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) beschrieben.
-Die öffentliche Page und ihr Datenexport können GPS- und Diagnosedaten offenlegen.
+- **Positionen werden nie veröffentlicht.** Sie liegen nur auf dem Pi und in der Datenbank auf dem Twin-Server.
+- Grafana ist nur im Heimnetz erreichbar.
+- Der automatische Export auf die öffentliche Webseite ist **ausgeschaltet**.
+- Passwörter und Schlüssel gehören nicht in dieses Repository.
 
-Die statische Oberfläche besteht aus `dashboard/index.html`, `dashboard/dashboard.css`,
-`dashboard/dashboard.js` und `dashboard/garage.js`. Zum Veröffentlichen alle vier Dateien in das
-Wurzelverzeichnis des Branches `gh-pages` übernehmen; dessen vorhandenes
-`data/`-Verzeichnis erhalten. Der Server aktualisiert weiterhin nur `data/latest.json`.
-GitHub Pages veröffentlicht den Branch `gh-pages` (Verzeichnis `/`).
-Die vorherige, nur auf `gh-pages` vorhandene Oberfläche bleibt dort als
-`technik.html` erhalten und ist im Footer über „Bisherige Ansicht“ verlinkt. Ihre Ressourcen
-(`drivetrain.js`, `assets/` und Dokumentation) beim Veröffentlichen ebenfalls erhalten.
-Beim erstmaligen Umstieg die bisherige Root-`index.html` vor dem Ersetzen nach
-`technik.html` kopieren; bei späteren Veröffentlichungen diese Datei nicht überschreiben.
+## Öffentliche Webseite
+
+[go34iwb.github.io/vw-t6-twin](https://go34iwb.github.io/vw-t6-twin/) zeigt den letzten Export. Ändert sich `dashboard/` auf `main`, veröffentlicht eine GitHub Action die Seite von selbst auf dem Branch `gh-pages`. `data/` und die ältere Ansicht `technik.html` bleiben dabei erhalten.
+
+Fehlercodes sind gespeicherte Standard-OBD-II-Codes. Die Seite liest nur, löscht nichts und ersetzt keine Diagnose in der Werkstatt.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests
+```

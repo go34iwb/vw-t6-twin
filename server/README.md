@@ -33,11 +33,11 @@ touch Proxmox.
 2. Inside the container, fetch and run the install script:
 
    ```bash
-   git clone --filter=blob:none --no-checkout --branch server-setup \
+   git clone --filter=blob:none --no-checkout --branch main \
        https://github.com/go34iwb/vw-t6-twin.git ~/vw-t6-twin
    cd ~/vw-t6-twin
    git sparse-checkout set server
-   git checkout server-setup
+   git checkout main
    sudo ./server/install.sh
    ```
 
@@ -60,7 +60,7 @@ Restore must use the same settings to avoid encoding mismatches.
 systemctl is-active postgresql twin-ingest.timer
 # twin-export.timer is installed but NOT enabled by default.
 # Enable it manually when you are ready to publish:
-#   systemctl enable --now twin-export.timer
+#   touch /etc/twin-publish-enabled && systemctl enable --now twin-export.timer
 
 # Ingest ran successfully?
 journalctl -u twin-ingest.service -n 10 --no-pager
@@ -107,19 +107,24 @@ sudo -u twin psql -d twin -f /var/lib/twin/twin_backup_*.sql
 | `/etc/systemd/system/twin-ingest.service` | Ingest service (User=twin, oneshot) |
 | `/etc/systemd/system/twin-ingest.timer` | Runs ingest every 5 minutes |
 | `/etc/systemd/system/twin-export.service` | Export service (User=twin, oneshot) |
-| `/etc/systemd/system/twin-export.timer` | Runs export every 5 minutes |
-| `/var/lib/twin/` | Master DB directory (owned by twin) |
+| `/etc/systemd/system/twin-export.timer` | Runs export every 5 minutes; installed but **not enabled** |
+| `/usr/local/bin/twin-anomaly.py` | Anomaly detection (status, train, score) |
+| `/etc/systemd/system/twin-anomaly.service` | Anomaly scoring service (User=twin, oneshot) |
+| `/etc/systemd/system/twin-anomaly.timer` | Runs scoring every 5 minutes |
+| `/var/lib/twin/` | Data directory (owned by twin); the master DB itself is in PostgreSQL |
 | `/var/lib/twin/incoming/` | Incoming Pi sync directory (owned by twin) |
 
 ## Data flow
 
-```
+```text
 Pi (collector) → rsync → /var/lib/twin/incoming/ (twin-server)
                                       ↓ twin-ingest (every 5 min)
-                    /var/lib/twin/telemetry.db (master DB, PostgreSQL-backed schema)
-                                      ↓ twin-export (every 5 min)
+                    PostgreSQL database "twin"
+                                      ↓ twin-export (disabled)
                               data/latest.json → gh-pages → GitHub Pages
 ```
+
+**Note:** `export_json.py` on the twin-server still reads from SQLite (`/var/lib/twin/telemetry.db`). It must be ported to read from PostgreSQL before `twin-export.timer` is enabled for production use.
 
 ## Privacy
 
@@ -128,25 +133,6 @@ OBD telemetry (rpm, speed_kmh, coolant_c, battery_v, fuel_pct) and diagnostics
 to `data/latest.json`. Real GPS coordinates (lat/lon/alt_m) are collected on the
 Pi and stored in the master DB on the twin server, but never exported to the
 public dashboard.
-
-## Retiring the old synthetic generator (do not remove yet)
-
-The server still carries the legacy synthetic test-data setup from before the
-Pi produced its own OBD data. It can be retired once the Pi-to-PostgreSQL
-pipeline is fully proven:
-
-| Path | Owner | Purpose |
-|---|---|---|
-| `/opt/twin-synthetic/gen_synthetic_pi_db.py` | root | Legacy synthetic DB generator |
-| `/var/lib/twin/incoming-synthetic/` | twin | Legacy incoming directory |
-| `/var/lib/twin/incoming-synthetic/telemetry_synthetic.db` | root | Legacy synthetic telemetry DB |
-| `/var/lib/twin/telemetry-synthetic.db` | twin | Legacy master DB |
-
-Retirement steps (not yet performed):
-1. Stop and disable `twin-ingest.timer` if it points at the synthetic paths.
-2. Confirm `twin-ingest.service` now uses `/var/lib/twin/telemetry.db` and `/var/lib/twin/incoming`.
-3. Verify the new `twin` database receives real/synthetic Pi data via `incoming/`.
-4. Remove `/opt/twin-synthetic/`, `/var/lib/twin/incoming-synthetic/`, and `/var/lib/twin/telemetry-synthetic.db`.
 
 ## Testing the ingest
 
@@ -205,11 +191,12 @@ tables. The `grafana_ro` role (if it exists) is granted SELECT on both tables.
   Local peer authentication is used for the `twin` system user — no password,
   no direct network access for `twin`.
 - Role `twin` and database `twin` are owned by the `twin` system user.
-- `grafana_ro` is a read-only role: SELECT only on `telemetry` and `diagnostics`,
+- `grafana_ro` is a read-only role: SELECT only on `telemetry`, `diagnostics`,
+  `anomaly` and `anomaly_model`,
   connection limit 8, no password in the repo.
 - Grafana access (already configured on the server, do not change there):
   - `/etc/postgresql/15/main/conf.d/network.conf` with `listen_addresses = '*'`
   - `pg_hba.conf` line: `host twin grafana_ro 192.168.68.120/32 scram-sha-256`
-  - Role `grafana_ro` has SELECT on `telemetry` and `diagnostics`, read-only,
+  - Role `grafana_ro` has SELECT on the four tables above, read-only,
     connection limit 8. The password is not stored in this repository.
 - No secrets, private keys, or credentials are stored in this repository.

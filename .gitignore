@@ -1,3 +1,14 @@
 __pycache__/
 *.py[cod]
 *.sql.bak
+
+# Anomaly service
+anomaly-service/
+# SQLite databases
+*.db
+
+# SQLite WAL files
+*.db-shm
+*.db-wal
+# Old dashboard
+index-drivetrain.html
