@@ -6,6 +6,7 @@
 # Idempotent: safe to run repeatedly.
 # Never touches an active Wi-Fi connection.
 set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
 
 # --- Source default config if present -------------------------------------
 CONFIG_FILE="${TWIN_CONFIG_FILE:-/etc/default/vw-t6-twin}"
@@ -21,18 +22,18 @@ OPT_DIR="/opt/vw-t6-twin"
 
 echo "=== VW T6 Digital Twin — Pi 2 install ==="
 
-echo "[1/6] Packages (apt; prefer apt over pip on the slow Pi 2)"
+echo "[1/8] Packages (apt; prefer apt over pip on the slow Pi 2)"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio python3-pip
+    python3 python3-venv git rsync gpsd sqlite3 python3-rpi.gpio python3-pip chrony
 
-echo "[2/6] Python dependencies (apt first, pip only when no apt package)"
+echo "[2/8] Python dependencies (apt first, pip only when no apt package)"
 if ! dpkg -s python3-gpsd >/dev/null 2>&1; then
   sudo python3 -m pip install --break-system-packages gpsd-py3 || \
     echo "   !! pip install gpsd-py3 failed (gpsd-py3 may arrive via apt instead)"
 fi
 
-echo "[3/6] Wi-Fi — skip if an active Wi-Fi connection already exists"
+echo "[3/8] Wi-Fi — skip if an active Wi-Fi connection already exists"
 ACTIVE_WIFI=$(nmcli -t -f ACTIVE,NAME connection show 2>/dev/null \
               | grep '^yes:' | head -1 | cut -d: -f2 || true)
 if [ -n "$ACTIVE_WIFI" ]; then
@@ -42,7 +43,7 @@ else
   echo "      (no credentials supplied — add a connection manually with nmcli if needed)"
 fi
 
-echo "[4/6] gpsd — USB G-Mouse via /dev/serial/by-id (fallback /dev/ttyACM0)"
+echo "[4/8] gpsd — USB G-Mouse via /dev/serial/by-id (fallback /dev/ttyACM0)"
 GPS_DEV=""
 BY_ID=$(ls -1 /dev/serial/by-id/*u-blox* 2>/dev/null | head -1 || true)
 if [ -n "$BY_ID" ]; then
@@ -64,7 +65,18 @@ sudo usermod -aG dialout gpsd 2>/dev/null || true
 sudo systemctl enable --now gpsd
 echo "   -> gpsd on $GPS_DEV, GPSD_OPTIONS='-n', USBAUTO='true'"
 
-echo "[5/6] journald persistent logs (SD card wear reduction, replaces log2ram)"
+echo "[5/8] chrony GPS time source via SHM"
+sudo mkdir -p /etc/chrony/conf.d
+sudo tee /etc/chrony/conf.d/gps.conf >/dev/null <<'EOF'
+refclock SHM 0 refid GPS poll 4 precision 1e-1 offset 0.1 delay 0.2
+EOF
+sudo sed -i 's/^makestep .*/makestep 1 -1/' /etc/chrony/chrony.conf
+sudo systemctl enable chrony
+# Do not restart gpsd here: on the Pi 2 this hangs the system or its USB Wi-Fi.
+sudo systemctl restart chrony
+echo "   -> chrony enabled with GPS refclock; internet NTP servers unchanged"
+
+echo "[6/8] journald persistent logs (SD card wear reduction, replaces log2ram)"
 sudo mkdir -p /etc/systemd/journald.conf.d
 sudo tee /etc/systemd/journald.conf.d/vw-t6-twin.conf >/dev/null <<'EOF'
 [Journal]
@@ -75,12 +87,20 @@ EOF
 sudo systemctl restart systemd-journald
 echo "   -> journald: Storage=persistent, SystemMaxUse=50M, SyncIntervalSec=5m"
 
-echo "[6/6] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
+echo "[6b/8] systemd watchdog (reboots on hang)"
+sudo mkdir -p /etc/systemd/system.conf.d
+sudo tee /etc/systemd/system.conf.d/watchdog.conf >/dev/null <<'EOF'
+[Manager]
+RuntimeWatchdogSec=1min
+EOF
+echo "   -> watchdog: RuntimeWatchdogSec=1min (takes effect after next reboot)"
+
+echo "[7/8] Skipped for Pi 2 (no Tailscale, no Bluetooth/ELM327, no ADS1115)"
 echo "   -> SKIP: Tailscale (added later for road use)"
 echo "   -> SKIP: Bluetooth pairing / ELM327 (no BT hardware; synthetic OBD for now)"
 echo "   -> SKIP: adafruit-ads1x15 / power_watch.service (no ADS1115 on Pi 2)"
 
-echo "[6/6] Install software, config, services, SSH key"
+echo "[8/8] Install software, config, services, SSH key"
 sudo mkdir -p "$OPT_DIR" /var/lib/twin
 sudo cp collector.py sync.py ignition_watch.py "$OPT_DIR/"
 sudo chown -R root:root "$OPT_DIR"
@@ -105,6 +125,7 @@ sudo systemctl daemon-reload
 # intentionally NOT enabled (no test jumper yet).
 sudo systemctl enable --now collector.service
 sudo systemctl enable --now sync.timer
+sudo systemctl restart collector.service
 
 # Dedicated SSH key for syncing to the twin server (private key stays on the Pi)
 KEY_FILE="/root/.ssh/twin-sync"

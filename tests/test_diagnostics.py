@@ -1,6 +1,7 @@
 import json
 import shutil
 import sqlite3
+import subprocess
 import threading
 import unittest
 import uuid
@@ -261,6 +262,78 @@ class DiagnosticsTests(unittest.TestCase):
         result = self.snapshot(ts=0, codes=[])
         self.assertEqual(result["status"], "error")
         self.assertIsNone(result["checked_at"])
+
+    # --- collector clock sync tests ---
+
+    def test_wait_for_clock_sync_syncs_at_once(self):
+        """chronyc waitsync succeeds on first call."""
+        mock_run = Mock()
+        mock_run.return_value.returncode = 0
+        with patch.object(collector.shutil, "which", return_value="/usr/bin/chronyc"), \
+             patch.object(collector.subprocess, "run", mock_run), \
+             patch.object(collector.time, "sleep"):
+            result = collector.wait_for_clock_sync(retry_s=0.01, log_every_s=60)
+        self.assertTrue(result)
+        mock_run.assert_called_once_with(["chronyc", "waitsync", "1"],
+                                         capture_output=True, timeout=30)
+
+    def test_wait_for_clock_sync_retries_after_timeout(self):
+        """chronyc times out once, then succeeds."""
+        mock_run = Mock()
+        mock_run.return_value.returncode = 0
+        mock_run.side_effect = [subprocess.TimeoutExpired("chronyc", 30),
+                                mock_run.return_value]
+        with patch.object(collector.shutil, "which", return_value="/usr/bin/chronyc"), \
+             patch.object(collector.subprocess, "run", mock_run), \
+             patch.object(collector.time, "sleep"):
+            result = collector.wait_for_clock_sync(retry_s=0.01, log_every_s=60)
+        self.assertTrue(result)
+        self.assertEqual(mock_run.call_count, 2)
+
+    def test_wait_for_clock_sync_chronyc_missing(self):
+        """chronyc not installed -> returns False without calling subprocess."""
+        mock_run = Mock()
+        with patch.object(collector.shutil, "which", return_value=None), \
+             patch.object(collector.subprocess, "run", mock_run), \
+             patch.object(collector.time, "sleep"):
+            result = collector.wait_for_clock_sync(retry_s=0.01, log_every_s=60)
+        self.assertFalse(result)
+        mock_run.assert_not_called()
+
+    # --- read_fix tests ---
+
+    def test_read_fix_mode1_returns_none(self):
+        """mode 1 (no fix) returns None, does not call altitude."""
+        pkt = Mock()
+        pkt.mode = 1
+        pkt.speed.return_value = 10.0
+        pkt.position = Mock(side_effect=AssertionError("position() must not be called"))
+        pkt.altitude = Mock(side_effect=AssertionError("altitude() must not be called"))
+        self.assertIsNone(collector.read_fix(pkt))
+
+    def test_read_fix_mode2_returns_position_no_altitude(self):
+        """mode 2 returns lat/lon with alt None, calls position() but not altitude()."""
+        pkt = Mock()
+        pkt.mode = 2
+        pkt.speed.return_value = 10.0
+        pkt.position.return_value = (48.1476, 11.5755)
+        pkt.altitude = Mock(side_effect=AssertionError("altitude() must not be called"))
+        result = collector.read_fix(pkt)
+        self.assertEqual(result, (36.0, 48.1476, 11.5755, None))
+        pkt.position.assert_called_once()
+        pkt.altitude.assert_not_called()
+
+    def test_read_fix_mode3_returns_position_with_altitude(self):
+        """mode 3 returns lat/lon with rounded altitude."""
+        pkt = Mock()
+        pkt.mode = 3
+        pkt.speed.return_value = 10.0
+        pkt.position.return_value = (48.1476, 11.5755)
+        pkt.altitude.return_value = 510.25
+        result = collector.read_fix(pkt)
+        self.assertEqual(result, (36.0, 48.1476, 11.5755, 510.2))
+        pkt.position.assert_called_once()
+        pkt.altitude.assert_called_once()
 
     # --- export_json tests (use SQLite directly) ---
 
